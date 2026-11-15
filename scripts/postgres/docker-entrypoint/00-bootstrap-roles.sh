@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+: "${POSTGRES_DB:?POSTGRES_DB must be set}"
+: "${POSTGRES_USER:?POSTGRES_USER must be set}"
+: "${ELECTION_API_DB_USER:?ELECTION_API_DB_USER must be set}"
+: "${ELECTION_API_DB_PASSWORD:?ELECTION_API_DB_PASSWORD must be set}"
+: "${ELECTION_BALLOT_DB_USER:?ELECTION_BALLOT_DB_USER must be set}"
+: "${ELECTION_BALLOT_DB_PASSWORD:?ELECTION_BALLOT_DB_PASSWORD must be set}"
+: "${ELECTION_WORKER_DB_USER:?ELECTION_WORKER_DB_USER must be set}"
+: "${ELECTION_WORKER_DB_PASSWORD:?ELECTION_WORKER_DB_PASSWORD must be set}"
+: "${ELECTION_MIGRATOR_DB_USER:?ELECTION_MIGRATOR_DB_USER must be set}"
+: "${ELECTION_MIGRATOR_DB_PASSWORD:?ELECTION_MIGRATOR_DB_PASSWORD must be set}"
+: "${ELECTION_DASHBOARD_DB_USER:?ELECTION_DASHBOARD_DB_USER must be set}"
+: "${ELECTION_DASHBOARD_DB_PASSWORD:?ELECTION_DASHBOARD_DB_PASSWORD must be set}"
+
+# The PostgreSQL image executes 10-bootstrap-roles.sql immediately after this
+# validation script; do not invoke psql here or the SQL would run twice.

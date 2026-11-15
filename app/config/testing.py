@@ -10,10 +10,7 @@ class TestingConfig(Config):
 
     TESTING = True
     DEBUG = True
-    SQLALCHEMY_DATABASE_URI = os.getenv(
-        "TEST_DATABASE_URL",
-        "sqlite:///:memory:"
-    )
+    SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
     WTF_CSRF_ENABLED = False
     BCRYPT_LOG_ROUNDS = 4
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(seconds=300)

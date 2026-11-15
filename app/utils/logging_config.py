@@ -51,12 +51,12 @@ def configure_logging(log_level: str = "INFO", log_file: str = "logs/app.log") -
         log_dir = os.path.dirname(log_file)
         if log_dir:
             os.makedirs(log_dir, exist_ok=True)
-        
+
         file_handler = RotatingFileHandler(
             log_file,
             maxBytes=10_485_760,  # 10MB
             backupCount=5,
-            encoding='utf-8'
+            encoding="utf-8",
         )
         file_handler.setFormatter(JSONFormatter())
         root_logger.addHandler(file_handler)

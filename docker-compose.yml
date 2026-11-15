@@ -5,14 +5,25 @@
     container_name: election_postgres
     environment:
       POSTGRES_DB: election_db
-      POSTGRES_USER: election_user
-      POSTGRES_PASSWORD: election_password
+      POSTGRES_USER: ${POSTGRES_BOOTSTRAP_USER:?Set POSTGRES_BOOTSTRAP_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?Set POSTGRES_BOOTSTRAP_PASSWORD in .env}
+      ELECTION_API_DB_USER: ${ELECTION_API_DB_USER:?Set ELECTION_API_DB_USER in .env}
+      ELECTION_API_DB_PASSWORD: ${ELECTION_API_DB_PASSWORD:?Set ELECTION_API_DB_PASSWORD in .env}
+      ELECTION_BALLOT_DB_USER: ${ELECTION_BALLOT_DB_USER:?Set ELECTION_BALLOT_DB_USER in .env}
+      ELECTION_BALLOT_DB_PASSWORD: ${ELECTION_BALLOT_DB_PASSWORD:?Set ELECTION_BALLOT_DB_PASSWORD in .env}
+      ELECTION_WORKER_DB_USER: ${ELECTION_WORKER_DB_USER:?Set ELECTION_WORKER_DB_USER in .env}
+      ELECTION_WORKER_DB_PASSWORD: ${ELECTION_WORKER_DB_PASSWORD:?Set ELECTION_WORKER_DB_PASSWORD in .env}
+      ELECTION_MIGRATOR_DB_USER: ${ELECTION_MIGRATOR_DB_USER:?Set ELECTION_MIGRATOR_DB_USER in .env}
+      ELECTION_MIGRATOR_DB_PASSWORD: ${ELECTION_MIGRATOR_DB_PASSWORD:?Set ELECTION_MIGRATOR_DB_PASSWORD in .env}
+      ELECTION_DASHBOARD_DB_USER: ${ELECTION_DASHBOARD_DB_USER:?Set ELECTION_DASHBOARD_DB_USER in .env}
+      ELECTION_DASHBOARD_DB_PASSWORD: ${ELECTION_DASHBOARD_DB_PASSWORD:?Set ELECTION_DASHBOARD_DB_PASSWORD in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres/docker-entrypoint:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U election_user -d election_db"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -36,12 +47,16 @@
       dockerfile: Dockerfile
     container_name: election_api
     environment:
-      DATABASE_URL: postgresql+asyncpg://election_user:election_password@postgres:5432/election_db
+      DATABASE_URL: postgresql+asyncpg://${ELECTION_API_DB_USER}:${ELECTION_API_DB_PASSWORD}@postgres:5432/election_db
+      BALLOT_DATABASE_URL: postgresql+asyncpg://${ELECTION_BALLOT_DB_USER}:${ELECTION_BALLOT_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      SECRET_KEY: ${SECRET_KEY:-docker_secret_key}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-docker_jwt_secret_key}
+      SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
       ENVIRONMENT: production
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-election-api}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_TRACE_RATIO: ${OTEL_TRACE_RATIO:-0.1}
     ports:
       - "8000:8000"
     depends_on:
@@ -63,17 +78,53 @@
     container_name: election_worker
     command: arq app.workers.voting_worker.WorkerSettings
     environment:
-      DATABASE_URL: postgresql+asyncpg://election_user:election_password@postgres:5432/election_db
+      DATABASE_URL: postgresql+asyncpg://${ELECTION_WORKER_DB_USER}:${ELECTION_WORKER_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      SECRET_KEY: ${SECRET_KEY:-docker_secret_key}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-docker_jwt_secret_key}
+      SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
       ENVIRONMENT: production
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-election-worker}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_TRACE_RATIO: ${OTEL_TRACE_RATIO:-0.1}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  migration:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: election_migration
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head &&
+        if [ "$$APPLY_RUNTIME_PRIVILEGES" = YES ]; then
+          python scripts/postgres/apply_runtime_privileges.py;
+        else
+          echo "Runtime grants skipped; set APPLY_RUNTIME_PRIVILEGES=YES after review.";
+        fi
+    profiles: ["migration"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${ELECTION_MIGRATOR_DB_USER}:${ELECTION_MIGRATOR_DB_PASSWORD}@postgres:5432/election_db
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${ELECTION_MIGRATOR_DB_USER}:${ELECTION_MIGRATOR_DB_PASSWORD}@postgres:5432/election_db
+      APPLY_RUNTIME_PRIVILEGES: ${APPLY_RUNTIME_PRIVILEGES:-NO}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: election_jaeger
+    profiles: ["observability"]
+    ports:
+      - "16686:16686"
+      - "4318:4318"
     restart: unless-stopped
 
   dashboard:
@@ -82,7 +133,7 @@
       dockerfile: Dockerfile.dashboard
     container_name: election_dashboard
     environment:
-      DATABASE_URL: postgresql+asyncpg://election_user:election_password@postgres:5432/election_db
+      DATABASE_URL: postgresql+asyncpg://${ELECTION_DASHBOARD_DB_USER}:${ELECTION_DASHBOARD_DB_PASSWORD}@postgres:5432/election_db
       DASHBOARD_PORT: 8050
       ENVIRONMENT: production
     ports:

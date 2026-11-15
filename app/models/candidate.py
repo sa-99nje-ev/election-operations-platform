@@ -15,23 +15,15 @@ if TYPE_CHECKING:
 class Candidate(Base):
     __tablename__ = "candidates"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     national_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     full_name: Mapped[str] = mapped_column(String(100), nullable=False)
     party: Mapped[str] = mapped_column(String(100), nullable=False)
     constituency_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("constituencies.id", ondelete="RESTRICT"),
-        nullable=False
+        UUID(as_uuid=True), ForeignKey("constituencies.id", ondelete="RESTRICT"), nullable=False
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=True
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
 
     constituency: Mapped["Constituency"] = relationship("Constituency", foreign_keys=[constituency_id])

@@ -33,10 +33,7 @@ async def login(
 ):
     """Authenticate user and return JWT tokens cleanly."""
     auth_service = ServiceFactory.get_auth_service(db)
-    token = await auth_service.login(
-        username=form_data.username,
-        password=form_data.password
-    )
+    token = await auth_service.login(username=form_data.username, password=form_data.password)
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

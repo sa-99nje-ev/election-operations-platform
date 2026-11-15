@@ -17,13 +17,13 @@ from .refresh_token_repository import RefreshTokenRepository
 from .audit_log_repository import AuditLogRepository
 
 __all__ = [
-    'BaseRepository',
-    'UserRepository',
-    'VoterRepository',
-    'CandidateRepository',
-    'ConstituencyRepository',
-    'PollingBoothRepository',
-    'VotingRecordRepository',
-    'RefreshTokenRepository',
-    'AuditLogRepository',
+    "BaseRepository",
+    "UserRepository",
+    "VoterRepository",
+    "CandidateRepository",
+    "ConstituencyRepository",
+    "PollingBoothRepository",
+    "VotingRecordRepository",
+    "RefreshTokenRepository",
+    "AuditLogRepository",
 ]

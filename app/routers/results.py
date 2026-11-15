@@ -1,10 +1,11 @@
-﻿from typing import List, Optional
+from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.api.deps import require_permission
 from app.models.candidate import Candidate
 from app.models.constituency import Constituency
 from app.models.voting_record import VotingRecord
@@ -13,7 +14,10 @@ router = APIRouter(prefix="/results", tags=["Results & Tallies"])
 
 
 @router.get("/overall", response_model=List[dict])
-async def get_overall_results(db: AsyncSession = Depends(get_db)):
+async def get_overall_results(
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(require_permission("results.read")),
+):
     """Fetch total accumulated votes grouped by candidate across all constituencies."""
     stmt = (
         select(
@@ -43,14 +47,14 @@ async def get_overall_results(db: AsyncSession = Depends(get_db)):
 
 @router.get("/constituency/{constituency_id}", response_model=dict)
 async def get_constituency_results(
-    constituency_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+    constituency_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(require_permission("results.read")),
 ):
     """Fetch vote tallies broken down by candidate for a specific constituency."""
     constituency = await db.get(Constituency, constituency_id)
     if not constituency:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Constituency not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Constituency not found")
 
     stmt = (
         select(

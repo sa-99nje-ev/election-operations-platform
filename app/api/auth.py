@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.database import get_db
+
 # Import your actual User model and security helpers
-from app.models.user import User  
+from app.models.user import User
 from app.core.security import verify_password, create_access_token
 
 router = APIRouter(

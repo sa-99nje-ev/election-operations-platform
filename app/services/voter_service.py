@@ -6,12 +6,16 @@ import uuid
 from datetime import date
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.voter import Voter
+from app.models.user import User
 from app.repositories.voter_repository import VoterRepository
 from app.repositories.constituency_repository import ConstituencyRepository
 from app.utils.enums import VoterStatus
+from app.utils.authorization import authorize_action
 from app.utils.exceptions import (
     VoterNotFoundError,
     DuplicateVoterError,
@@ -19,7 +23,7 @@ from app.utils.exceptions import (
     DatabaseError,
     ValidationError,
     InvalidNationalIdError,
-    InvalidDateError
+    InvalidDateError,
 )
 
 
@@ -31,46 +35,51 @@ class VoterService:
         self.voter_repo = voter_repo
         self.constituency_repo = constituency_repo
 
-    def register_voter(
+    async def register_voter(
         self,
-        national_id: str,
-        full_name: str,
-        dob: date,
-        constituency_id: uuid.UUID,
-        user_id: Optional[uuid.UUID] = None
+        payload,
+        actor: User,
     ) -> Voter:
         """Register a new voter after verifying uniqueness and constituency existence."""
+        authorize_action(actor, "voter.register", payload.constituency_id)
+        national_id = payload.national_id
+        constituency_id = payload.constituency_id
+
         if not national_id or len(national_id) < 4:
             raise InvalidNationalIdError("National ID is required and must be at least 4 characters")
 
-        if self.voter_repo.national_id_exists(national_id):
+        if await self.voter_repo.get_by_national_id(national_id):
             raise DuplicateVoterError(
-                f"National ID '{national_id}' is already registered",
-                {'national_id': national_id}
+                f"National ID '{national_id}' is already registered", {"national_id": national_id}
             )
 
-        constituency = self.constituency_repo.get_by_id(constituency_id)
+        constituency = await self.constituency_repo.get_by_id(constituency_id)
         if not constituency:
             raise ConstituencyNotFoundError(
-                f"Constituency '{constituency_id}' not found",
-                {'constituency_id': str(constituency_id)}
+                f"Constituency '{constituency_id}' not found", {"constituency_id": str(constituency_id)}
             )
 
-        try:
-            voter = Voter(
-                national_id=national_id,
-                full_name=full_name,
-                dob=dob,
-                constituency_id=constituency_id,
-                user_id=user_id,
-                status=VoterStatus.ACTIVE.value
-            )
-            result = self.voter_repo.create(voter)
-            self.session.commit()
-            return result
-        except SQLAlchemyError as e:
-            self.session.rollback()
-            raise DatabaseError("Failed to register voter", {'error': str(e)})
+        voter = Voter(
+            national_id=national_id,
+            full_name=payload.full_name,
+            dob=payload.dob,
+            constituency_id=constituency_id,
+            status=payload.status,
+        )
+        self.session.add(voter)
+        await self.session.commit()
+        return voter
+
+    async def update_voter_status(self, voter_id: uuid.UUID, new_status: str, actor: User) -> Voter:
+        voter = await self.voter_repo.get_by_id(voter_id)
+        if voter is None:
+            raise VoterNotFoundError(f"Voter '{voter_id}' not found")
+        authorize_action(actor, "voter.status", voter.constituency_id)
+        if new_status not in {item.value for item in VoterStatus}:
+            raise ValidationError(f"Invalid status: {new_status}")
+        voter.status = new_status
+        await self.session.commit()
+        return voter
 
     def get_voter_by_id(self, voter_id: uuid.UUID) -> Optional[Voter]:
         """Retrieve voter by ID."""
@@ -97,11 +106,7 @@ class VoterService:
         return self.voter_repo.count_by_constituency(constituency_id)
 
     def search_voters(
-        self,
-        search_term: str,
-        constituency_id: Optional[uuid.UUID] = None,
-        skip: int = 0,
-        limit: int = 100
+        self, search_term: str, constituency_id: Optional[uuid.UUID] = None, skip: int = 0, limit: int = 100
     ) -> List[Voter]:
         """Search voters by name or national ID with pagination."""
         return self.voter_repo.search_voters(search_term, constituency_id=constituency_id, skip=skip, limit=limit)
@@ -110,56 +115,46 @@ class VoterService:
         """Get count of search results."""
         return self.voter_repo.count_search_voters(search_term, constituency_id=constituency_id)
 
-    def update_voter(
+    async def update_voter(
         self,
         voter_id: uuid.UUID,
-        updates: Dict[str, Any]
+        updates: Dict[str, Any],
+        actor: User,
     ) -> Voter:
         """Update voter details."""
-        voter = self.voter_repo.get_by_id(voter_id)
+        voter = await self.voter_repo.get_by_id(voter_id)
         if not voter:
             raise VoterNotFoundError(f"Voter '{voter_id}' not found")
+        if set(updates).issubset({"status"}):
+            authorize_action(actor, "voter.status", voter.constituency_id)
+        else:
+            authorize_action(actor, "voter.register", voter.constituency_id)
 
-        if 'full_name' in updates:
-            if not updates['full_name']:
+        if "full_name" in updates:
+            if not updates["full_name"]:
                 raise ValidationError("Full name cannot be empty")
-            voter.full_name = updates['full_name']
-        
-        if 'constituency_id' in updates:
-            constituency = self.constituency_repo.get_by_id(updates['constituency_id'])
+            voter.full_name = updates["full_name"]
+
+        if "constituency_id" in updates:
+            constituency = await self.constituency_repo.get_by_id(updates["constituency_id"])
             if not constituency:
                 raise ConstituencyNotFoundError(f"Constituency '{updates['constituency_id']}' not found")
-            voter.constituency_id = updates['constituency_id']
-        
-        if 'status' in updates:
-            if updates['status'] not in [s.value for s in VoterStatus]:
+            voter.constituency_id = updates["constituency_id"]
+
+        if "status" in updates:
+            if updates["status"] not in [s.value for s in VoterStatus]:
                 raise ValidationError(f"Invalid status: {updates['status']}")
-            voter.status = updates['status']
+            voter.status = updates["status"]
 
-        try:
-            self.voter_repo.update(voter)
-            self.session.commit()
-            return voter
-        except SQLAlchemyError as e:
-            self.session.rollback()
-            raise DatabaseError("Failed to update voter", {'error': str(e)})
+        await self.session.commit()
+        return voter
 
-    def deactivate_voter(self, voter_id: uuid.UUID) -> bool:
+    async def deactivate_voter(self, voter_id: uuid.UUID, actor: User) -> bool:
         """Deactivate a voter profile."""
-        try:
-            result = self.voter_repo.deactivate_voter(voter_id)
-            self.session.commit()
-            return result
-        except SQLAlchemyError as e:
-            self.session.rollback()
-            raise DatabaseError("Failed to deactivate voter", {'error': str(e)})
+        await self.update_voter(voter_id, {"status": VoterStatus.INACTIVE.value}, actor)
+        return True
 
-    def activate_voter(self, voter_id: uuid.UUID) -> bool:
+    async def activate_voter(self, voter_id: uuid.UUID, actor: User) -> bool:
         """Activate a voter profile."""
-        try:
-            result = self.voter_repo.activate_voter(voter_id)
-            self.session.commit()
-            return result
-        except SQLAlchemyError as e:
-            self.session.rollback()
-            raise DatabaseError("Failed to activate voter", {'error': str(e)})
+        await self.update_voter(voter_id, {"status": VoterStatus.ACTIVE.value}, actor)
+        return True

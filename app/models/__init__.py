@@ -22,16 +22,28 @@ from app.models.voter import Voter
 from app.models.candidate import Candidate
 from app.models.polling_booth import PollingBooth
 from app.models.voting_record import VotingRecord
+from app.models.ballot_selection import BallotSelection
+from app.models.identity_verification import IdentityVerification
+from app.models.election import Election
 from app.models.audit_log import AuditLog
 from app.models.refresh_token import RefreshToken
+from app.models.outbox_event import OutboxEvent
+from app.models.audit_chain_state import AuditChainState
+from app.models.audit_checkpoint import AuditCheckpoint
 
 __all__ = [
-    'User',
-    'Constituency',
-    'Voter',
-    'Candidate',
-    'PollingBooth',
-    'VotingRecord',
-    'AuditLog',
-    'RefreshToken',
+    "User",
+    "Constituency",
+    "Voter",
+    "Candidate",
+    "PollingBooth",
+    "VotingRecord",
+    "BallotSelection",
+    "IdentityVerification",
+    "Election",
+    "AuditLog",
+    "RefreshToken",
+    "OutboxEvent",
+    "AuditChainState",
+    "AuditCheckpoint",
 ]

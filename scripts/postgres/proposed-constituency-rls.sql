@@ -1,0 +1,18 @@
+-- Proposal only. Do not run until every API transaction sets app.constituency_id
+-- using a validated identity and the role has no bypass or owner membership.
+-- A custom GUC is not a security boundary against a credential holder who may set it.
+--
+-- ALTER TABLE voters ENABLE ROW LEVEL SECURITY;
+-- ALTER TABLE voters FORCE ROW LEVEL SECURITY;
+-- CREATE POLICY voters_by_assigned_constituency ON voters
+--     USING (
+--         constituency_id =
+--         NULLIF(current_setting('app.constituency_id', true), '')::uuid
+--     )
+--     WITH CHECK (
+--         constituency_id =
+--         NULLIF(current_setting('app.constituency_id', true), '')::uuid
+--     );
+--
+-- Similar policies may be evaluated for polling_booths and candidates after
+-- role separation and end-to-end testing. Ballot tables are intentionally excluded.

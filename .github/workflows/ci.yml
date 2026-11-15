@@ -17,7 +17,7 @@ jobs:
         env:
           POSTGRES_DB: election_db_test
           POSTGRES_USER: election_user
-          POSTGRES_PASSWORD: test_password
+          POSTGRES_PASSWORD: change_me
         ports:
           - 5432:5432
         options: >-
@@ -44,40 +44,71 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
-      - name: Install Dependencies
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install locked dependencies
         run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+          uv sync --locked --all-groups
+          uv export --locked --no-dev --no-hashes --format requirements-txt --output-file requirements.txt --quiet
+          git diff --exit-code -- requirements.txt
+
+      - name: Bootstrap Restricted PostgreSQL Roles
+        env:
+          POSTGRES_DB: election_db_test
+          POSTGRES_USER: election_user
+          PGPASSWORD: change_me
+          ELECTION_API_DB_USER: election_api_test
+          ELECTION_API_DB_PASSWORD: api_test_password
+          ELECTION_BALLOT_DB_USER: election_ballot_test
+          ELECTION_BALLOT_DB_PASSWORD: ballot_test_password
+          ELECTION_WORKER_DB_USER: election_worker_test
+          ELECTION_WORKER_DB_PASSWORD: worker_test_password
+          ELECTION_MIGRATOR_DB_USER: election_migrator_test
+          ELECTION_MIGRATOR_DB_PASSWORD: migrator_test_password
+          ELECTION_DASHBOARD_DB_USER: election_dashboard_test
+          ELECTION_DASHBOARD_DB_PASSWORD: dashboard_test_password
+        run: |
+          psql --host localhost --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+            --set ON_ERROR_STOP=1 \
+            --file scripts/postgres/docker-entrypoint/10-bootstrap-roles.sql
 
       - name: Run Database Migrations
         env:
-          DATABASE_URL: postgresql+asyncpg://election_user:test_password@localhost:5432/election_db_test
+          MIGRATION_DATABASE_URL: postgresql+asyncpg://election_migrator_test:migrator_test_password@localhost:5432/election_db_test
         run: |
-          alembic upgrade head
+          uv run --locked alembic upgrade head
+          uv run --locked python scripts/postgres/apply_runtime_privileges.py
 
-      - name: Lint Code Base with Flake8
+      - name: Ruff, type and security checks
         run: |
-          # Stop the build if there are Python syntax errors or undefined names.
-          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-
-          # Treat remaining style issues as warnings.
-          flake8 . --count --exit-zero --max-complexity=10 --max-line-length=120 --statistics
+          uv run --locked ruff check app migrations tests scripts locustfile.py
+          uv run --locked ruff check --select I,B,UP,ASYNC,S app/models/identity_verification.py app/services/identity_verification_service.py
+          uv run --locked ruff format --check app/models/identity_verification.py app/services/identity_verification_service.py migrations/versions/7ac418d92e61_identity_verification_attestation.py tests/test_identity_attestation.py tests/test_password_migration.py tests/test_property_contracts.py tests/integration/test_container_event_delivery.py tests/synthetic_activation.py tests/synthetic_workflow.py
+          uv run --locked pyright
+          uv run --locked bandit -r app -ll -q
+          uv run --locked pip-audit -r requirements.txt
 
       - name: Execute Pytest Suite with Coverage
         env:
           FLASK_ENV: testing
-          DATABASE_URL: postgresql+asyncpg://election_user:test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
+          TEST_POSTGRES_API_ROLE_URL: postgresql+asyncpg://election_api_test:api_test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_BALLOT_ROLE_URL: postgresql+asyncpg://election_ballot_test:ballot_test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_WORKER_ROLE_URL: postgresql+asyncpg://election_worker_test:worker_test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_DASHBOARD_ROLE_URL: postgresql+asyncpg://election_dashboard_test:dashboard_test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_MIGRATOR_ROLE_URL: postgresql+asyncpg://election_migrator_test:migrator_test_password@localhost:5432/election_db_test
+          DATABASE_URL: postgresql+asyncpg://election_api_test:api_test_password@localhost:5432/election_db_test
+          BALLOT_DATABASE_URL: postgresql+asyncpg://election_ballot_test:ballot_test_password@localhost:5432/election_db_test
           REDIS_URL: redis://localhost:6379/0
           REDIS_HOST: localhost
           REDIS_PORT: 6379
-          SECRET_KEY: test_secret_key_12345
-          JWT_SECRET_KEY: test_jwt_secret_key_12345
+          SECRET_KEY: ci-only-secret-key
+          JWT_SECRET_KEY: ci-only-jwt-signing-key
         run: |
-          pytest --cov=app --cov-report=xml --cov-report=term-missing tests/
+          uv run --locked pytest --cov=app --cov-report=xml --cov-report=term-missing tests/
 
       - name: Upload Test Coverage Artifact
         uses: actions/upload-artifact@v4
@@ -103,11 +134,50 @@ jobs:
           context: .
           file: Dockerfile
           push: false
+          load: true
           tags: election-operations-platform:latest
+
+      - name: Scan the built image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: election-operations-platform:latest
+          severity: HIGH,CRITICAL
+          exit-code: "1"
 
       - name: Validate Docker Compose Orchestration
         env:
-          SECRET_KEY: ci_secret_key_12345
-          JWT_SECRET_KEY: ci_jwt_secret_key_12345
+          POSTGRES_BOOTSTRAP_USER: election_admin
+          POSTGRES_BOOTSTRAP_PASSWORD: ci-bootstrap-password
+          ELECTION_API_DB_USER: election_api
+          ELECTION_API_DB_PASSWORD: ci-api-password
+          ELECTION_BALLOT_DB_USER: election_ballot
+          ELECTION_BALLOT_DB_PASSWORD: ci-ballot-password
+          ELECTION_WORKER_DB_USER: election_worker
+          ELECTION_WORKER_DB_PASSWORD: ci-worker-password
+          ELECTION_MIGRATOR_DB_USER: election_migrator
+          ELECTION_MIGRATOR_DB_PASSWORD: ci-migrator-password
+          ELECTION_DASHBOARD_DB_USER: election_dashboard
+          ELECTION_DASHBOARD_DB_PASSWORD: ci-dashboard-password
+          SECRET_KEY: ci-only-secret-key
+          JWT_SECRET_KEY: ci-only-jwt-signing-key
         run: |
-          docker compose config
+          docker compose config -q
+
+  security-scan:
+    name: Secrets and filesystem vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"

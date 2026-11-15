@@ -25,3 +25,7 @@ Thumbs.db
 Desktop.ini
 
 schema_inspection/
+
+coverage.json
+
+compose.debug.yaml

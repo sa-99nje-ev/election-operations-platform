@@ -15,11 +15,7 @@ if TYPE_CHECKING:
 class Constituency(Base):
     __tablename__ = "constituencies"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     region: Mapped[str] = mapped_column(String(100), nullable=False)
 

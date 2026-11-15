@@ -32,10 +32,7 @@ class MetricsService:
         """Check Redis connectivity and fetch queue lengths."""
         healthy = self.queue_service.is_healthy()
         stats = self.queue_service.get_queue_stats()
-        return {
-            "status": "healthy" if healthy else "unhealthy",
-            "stats": stats
-        }
+        return {"status": "healthy" if healthy else "unhealthy", "stats": stats}
 
     def get_celery_metrics(self) -> Dict[str, Any]:
         """Inspect Celery workers status via control ping."""
@@ -43,10 +40,7 @@ class MetricsService:
             inspect = celery.control.inspect()
             ping_res = inspect.ping()
             active_workers = len(ping_res) if ping_res else 0
-            return {
-                "status": "healthy" if active_workers > 0 else "degraded",
-                "active_workers": active_workers
-            }
+            return {"status": "healthy" if active_workers > 0 else "degraded", "active_workers": active_workers}
         except Exception as e:
             return {"status": "unhealthy", "error": str(e)}
 
@@ -55,5 +49,5 @@ class MetricsService:
         return {
             "database": self.get_database_metrics(),
             "redis": self.get_redis_metrics(),
-            "celery": self.get_celery_metrics()
+            "celery": self.get_celery_metrics(),
         }

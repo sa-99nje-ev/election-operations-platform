@@ -26,11 +26,7 @@ class UserService:
         validate_password_strength(password)
         password_hash = hash_and_encode_password(password)
 
-        user = User(
-            username=username,
-            password_hash=password_hash,
-            role=role
-        )
+        user = User(username=username, password_hash=password_hash, role=role)
         return self.user_repo.create(user)
 
     def get_user_by_id(self, user_id: uuid.UUID) -> Optional[User]:

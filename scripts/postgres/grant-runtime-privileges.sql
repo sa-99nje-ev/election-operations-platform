@@ -1,0 +1,44 @@
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_api_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_ballot_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_selection_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_audit_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_worker_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_dashboard_role;
+
+GRANT SELECT ON users TO election_api_role;
+GRANT SELECT, INSERT ON identity_verifications TO election_api_role;
+GRANT SELECT, INSERT, UPDATE ON elections, constituencies, polling_booths, voters, candidates
+    TO election_api_role;
+GRANT SELECT (id, candidate_id, election_id, booth_id, polling_booth_id, status, voted_at, timestamp)
+    ON voting_records TO election_api_role;
+GRANT SELECT, INSERT, UPDATE ON outbox_events TO election_api_role;
+GRANT INSERT, UPDATE ON audit_logs, audit_chain_state TO election_api_role;
+GRANT INSERT ON audit_checkpoints TO election_api_role;
+
+GRANT SELECT ON audit_logs, audit_chain_state, audit_checkpoints TO election_audit_role;
+
+GRANT SELECT ON elections, constituencies, polling_booths, voters, candidates
+    TO election_ballot_role;
+GRANT UPDATE (ballot_lock_marker) ON elections, polling_booths TO election_ballot_role;
+GRANT SELECT, INSERT ON voting_records TO election_ballot_role;
+GRANT INSERT ON outbox_events TO election_ballot_role;
+GRANT SELECT (id, created_at) ON outbox_events TO election_ballot_role;
+GRANT INSERT ON ballot_selections TO election_selection_role;
+GRANT SELECT (created_at) ON ballot_selections TO election_selection_role;
+
+GRANT SELECT (id, status, attempts), UPDATE (status, processed_at, locked_until, last_error)
+    ON outbox_events TO election_worker_role;
+
+GRANT SELECT (id, national_id, full_name, status, constituency_id)
+    ON voters TO election_dashboard_role;
+GRANT SELECT (id, name, region) ON constituencies TO election_dashboard_role;
+GRANT SELECT (id, full_name, party, constituency_id) ON candidates TO election_dashboard_role;
+GRANT SELECT (id, booth_code, constituency_id) ON polling_booths TO election_dashboard_role;
+GRANT SELECT (id, name, status) ON elections TO election_dashboard_role;
+GRANT SELECT (id, candidate_id, polling_booth_id, booth_id, voted_at)
+    ON voting_records TO election_dashboard_role;
+GRANT SELECT (event_type, created_at) ON audit_logs TO election_dashboard_role;
+
+GRANT USAGE ON SCHEMA public TO election_api_role, election_ballot_role,
+    election_selection_role, election_audit_role, election_worker_role, election_dashboard_role;

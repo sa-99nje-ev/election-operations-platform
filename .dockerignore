@@ -29,3 +29,7 @@ schema_inspection
 
 .vscode
 .idea
+
+coverage.json
+
+compose.debug.yaml

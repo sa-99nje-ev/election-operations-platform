@@ -1,21 +1,35 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from uuid import UUID
 from app.database import get_db
-from app.services.factories import ServiceFactory
+from app.api.deps import require_permission
+from app.models.constituency import Constituency
+from app.models.user import User
 from app.schemas.domain import ConstituencyCreate, ConstituencyResponse
 
 router = APIRouter()
 
+
 @router.post("/", response_model=ConstituencyResponse, status_code=status.HTTP_201_CREATED)
-async def create_constituency(payload: ConstituencyCreate, db: AsyncSession = Depends(get_db)):
-    service = ServiceFactory.get_constituency_service(db)
-    constituency = await service.create_constituency(payload)
+async def create_constituency(
+    payload: ConstituencyCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("constituency.manage")),
+):
+    constituency = Constituency(**payload.model_dump())
+    db.add(constituency)
+    await db.commit()
+    await db.refresh(constituency)
     return constituency
 
+
 @router.get("/{constituency_id}", response_model=ConstituencyResponse)
-async def get_constituency(constituency_id: int, db: AsyncSession = Depends(get_db)):
-    service = ServiceFactory.get_constituency_service(db)
-    constituency = await service.get_constituency_by_id(constituency_id)
+async def get_constituency(
+    constituency_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("constituency.read")),
+):
+    constituency = await db.get(Constituency, constituency_id)
     if not constituency:
         raise HTTPException(status_code=404, detail="Constituency not found")
     return constituency

@@ -1,11 +1,12 @@
-﻿from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field
 from typing import Dict, Any, List
+
 
 class PerformanceMetrics(BaseModel):
     benchmark_name: str
     deployment_profile: str
     samples_processed: int
-    
+
     confirmation_latency_p95_ms: float
     confirmation_latency_p99_ms: float
     duplicate_rejection_accuracy_pct: float
@@ -15,7 +16,7 @@ class PerformanceMetrics(BaseModel):
     db_commit_latency_p95_ms: float
     success_rate_pct: float
     worker_pickup_delay_p95_ms: float
-    
+
     confidence_interval_95: List[float] = Field(default_factory=list)
     metadata: Dict[str, Any] = {}
 

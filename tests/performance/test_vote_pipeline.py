@@ -5,13 +5,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from app.core.config import settings
 
+
 @pytest.mark.asyncio
 async def test_ballot_submission_pipeline():
     """Simple performance test using an isolated engine bound to the current event loop."""
     isolated_engine = create_async_engine(
-        settings.DATABASE_URL,
-        poolclass=__import__('sqlalchemy.pool', fromlist=['NullPool']).NullPool,
-        echo=False
+        settings.DATABASE_URL, poolclass=__import__("sqlalchemy.pool", fromlist=["NullPool"]).NullPool, echo=False
     )
     IsolatedSessionLocal = async_sessionmaker(isolated_engine, expire_on_commit=False)
 

@@ -6,59 +6,46 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, Tuple
 
-from app.utils.security import (
-    create_access_token,
-    create_refresh_token,
-    decode_token
-)
+from app.utils.security import create_access_token, create_refresh_token, decode_token
 
 
 class TokenError(Exception):
     """Base exception for token-related errors."""
+
     pass
 
 
 class TokenExpiredError(TokenError):
     """Raised when a token has expired."""
+
     pass
 
 
 class TokenInvalidError(TokenError):
     """Raised when a token is invalid or malformed."""
+
     pass
 
 
 class TokenRevokedError(TokenError):
     """Raised when a token has been revoked."""
+
     pass
 
 
 def create_tokens(
-    user_id: uuid.UUID,
-    username: str,
-    role: str,
-    additional_claims: Optional[Dict[str, Any]] = None
+    user_id: uuid.UUID, username: str, role: str, additional_claims: Optional[Dict[str, Any]] = None
 ) -> Tuple[str, str]:
     """Create access and refresh token pair for user."""
     try:
-        claims = {
-            'sub': username,
-            'user_id': str(user_id),
-            'role': role
-        }
+        claims = {"sub": username, "user_id": str(user_id), "role": role}
         if additional_claims:
             claims.update(additional_claims)
 
-        access_token = create_access_token(
-            data=claims,
-            expires_delta=timedelta(minutes=15)
-        )
-        
+        access_token = create_access_token(data=claims, expires_delta=timedelta(minutes=15))
+
         refresh_claims = claims.copy()
-        refresh_token = create_refresh_token(
-            data=refresh_claims,
-            expires_delta=timedelta(days=7)
-        )
+        refresh_token = create_refresh_token(data=refresh_claims, expires_delta=timedelta(days=7))
 
         return access_token, refresh_token
 
@@ -78,7 +65,7 @@ def is_token_expired(token: str) -> bool:
     """Check if a token has passed its expiration time."""
     try:
         payload = decode_jwt_token(token)
-        exp = payload.get('exp')
+        exp = payload.get("exp")
         if not exp:
             return False
         return datetime.fromtimestamp(exp, timezone.utc) < datetime.now(timezone.utc)
@@ -89,22 +76,19 @@ def is_token_expired(token: str) -> bool:
 def create_access_token_from_refresh(refresh_token: str) -> str:
     """Create a new access token from a valid refresh token."""
     payload = decode_jwt_token(refresh_token)
-    if payload.get('type') != 'refresh':
+    if payload.get("type") != "refresh":
         raise TokenInvalidError("Token is not a valid refresh token")
 
     if is_token_expired(refresh_token):
         raise TokenExpiredError("Refresh token has expired")
 
-    username = payload.get('sub')
-    role = payload.get('role')
+    username = payload.get("sub")
+    role = payload.get("role")
 
     if not username or not role:
         raise TokenInvalidError("Missing essential claims in refresh token")
 
-    return create_access_token(
-        data={'sub': username, 'role': role},
-        expires_delta=timedelta(minutes=15)
-    )
+    return create_access_token(data={"sub": username, "role": role}, expires_delta=timedelta(minutes=15))
 
 
 # Token Blacklist Management

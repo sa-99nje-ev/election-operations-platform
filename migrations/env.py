@@ -1,4 +1,4 @@
-﻿import os
+import os
 import sys
 import asyncio
 from logging.config import fileConfig
@@ -10,20 +10,10 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 load_dotenv()
 
-sys.path.insert(
-    0,
-    os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-)
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.database import Base
-from app.models.user import User
-from app.models.constituency import Constituency
-from app.models.voter import Voter
-from app.models.candidate import Candidate
-from app.models.polling_booth import PollingBooth
-from app.models.voting_record import VotingRecord
-from app.models.audit_log import AuditLog
-from app.models.refresh_token import RefreshToken
+import app.models  # noqa: F401
 
 config = context.config
 
@@ -32,7 +22,7 @@ if config.config_file_name:
 
 target_metadata = Base.metadata
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
 if DATABASE_URL:
     config.set_main_option("sqlalchemy.url", DATABASE_URL)
 
@@ -65,11 +55,14 @@ def do_run_migrations(connection) -> None:
 
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section)
+    migration_schema = os.getenv("MIGRATION_TEST_SCHEMA")
+    connect_args = {"server_settings": {"search_path": migration_schema}} if migration_schema else {}
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

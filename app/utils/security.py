@@ -6,10 +6,11 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
 import jwt
+from app.config.settings import settings
 import bcrypt
 
 # JWT Configuration
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
+SECRET_KEY = settings.JWT_SECRET_KEY
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
@@ -30,17 +31,13 @@ def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta]
     """Generate JWT Access Token."""
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
-    
+
     if expires_delta:
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-        
-    to_encode.update({
-        "exp": expire,
-        "iat": now,
-        "type": "access"
-    })
+
+    to_encode.update({"exp": expire, "iat": now, "type": "access"})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -48,17 +45,13 @@ def create_refresh_token(data: Dict[str, Any], expires_delta: Optional[timedelta
     """Generate JWT Refresh Token."""
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
-    
+
     if expires_delta:
         expire = now + expires_delta
     else:
         expire = now + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-        
-    to_encode.update({
-        "exp": expire,
-        "iat": now,
-        "type": "refresh"
-    })
+
+    to_encode.update({"exp": expire, "iat": now, "type": "refresh"})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
