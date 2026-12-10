@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: Install locked production dependencies
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.11-alpine3.23 AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
@@ -17,7 +17,7 @@ RUN uv sync --locked --no-dev --no-install-project \
     --python /usr/local/bin/python3.11
 
 # Stage 2: Minimal runtime image
-FROM python:3.11-slim-bookworm AS runtime
+FROM python:3.11-alpine3.23 AS runtime
 
 WORKDIR /app
 
@@ -26,9 +26,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VIRTUAL_ENV=/app/.venv \
     PATH="/app/.venv/bin:$PATH"
 
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache
 
 # Remove unnecessary base-image build tools and their vulnerable vendored packages.
 # Application dependencies are supplied separately by the uv-managed virtualenv.
