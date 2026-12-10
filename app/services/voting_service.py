@@ -264,65 +264,6 @@ class VotingService:
             "replayed": False,
         }
 
-    async def validate_and_enqueue_vote(
-        self,
-        voter_id: uuid.UUID,
-        candidate_id: uuid.UUID,
-        booth_id: uuid.UUID,
-        ip_address: Optional[str] = None,
-        trace_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Legacy queue-based validation path retained for compatibility. Do not use for authoritative storage."""
-        voter = await self.voter_repo.get_by_id(voter_id)
-        if not voter or voter.status != VoterStatus.ACTIVE.value:
-            raise VoterNotFoundError(f"Voter '{voter_id}' is not active or registered")
-
-        if await self.voting_record_repo.voter_has_voted(voter_id):
-            raise DuplicateVoteError(f"Voter '{voter_id}' has already voted")
-
-        candidate = await self.candidate_repo.get_by_id(candidate_id)
-        if not candidate:
-            raise CandidateNotFoundError(f"Candidate '{candidate_id}' not found")
-        if voter.constituency_id != candidate.constituency_id:
-            raise CandidateNotInConstituencyError("Candidate is not in voter's constituency")
-
-        booth = await self.booth_repo.get_by_id(booth_id)
-        if not booth:
-            raise BoothNotFoundError(f"Booth '{booth_id}' not found")
-        if booth.status != BoothStatus.OPEN.value:
-            raise BoothClosedError(f"Polling booth '{booth_id}' is closed")
-        if booth.constituency_id != voter.constituency_id:
-            raise InvalidConstituencyError("Booth is not in voter's constituency")
-
-        request_id = str(uuid.uuid4())
-        trace_id = trace_id or str(uuid.uuid4())
-        payload = {
-            "schema_version": 1,
-            "api_version": "1.0.0",
-            "request_id": request_id,
-            "trace_id": trace_id,
-            "voter_id": str(voter_id),
-            "candidate_id": str(candidate_id),
-            "booth_id": str(booth_id),
-            "ip_address": ip_address,
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "constituency_id": str(voter.constituency_id),
-        }
-
-        logger.info(
-            "Vote validated and queued into ARQ",
-            extra={
-                "request_id": request_id,
-                "trace_id": trace_id,
-                "voter_id": str(voter_id),
-                "candidate_id": str(candidate_id),
-                "booth_id": str(booth_id),
-                "status": "ENQUEUED",
-            },
-        )
-
-        return payload
-
     async def has_voted(self, voter_id: uuid.UUID) -> bool:
         """Check if voter has already voted (async read-only)."""
         return await self.voting_record_repo.voter_has_voted(voter_id)

@@ -1,3 +1,3 @@
-from app.api import auth, voting
+from app.api import auth
 
-__all__ = ["auth", "voting"]
+__all__ = ["auth"]
