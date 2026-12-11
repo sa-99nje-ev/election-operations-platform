@@ -8,10 +8,6 @@ class PerformanceSettings(BaseSettings):
     API_P95_SLO_MS: float = 1000.0
     MIN_RPS_SLO: float = 2.0
     MAX_QUEUE_PEAK: int = 500
-    DATABASE_URL: str = Field(
-        default="postgresql+asyncpg://election_user:change_me@localhost:5432/election_db",
-        description="Database URL used for operational performance baselines.",
-    )
 
     model_config = ConfigDict(env_file=".env", extra="ignore")
 
@@ -37,4 +33,3 @@ def get_performance_settings() -> PerformanceSettings:
 
 
 perf_settings = get_performance_settings()
-settings = perf_settings

@@ -4,7 +4,7 @@ import uuid
 from sqlalchemy import text
 from app.database import AsyncSessionLocal
 from app.core.metrics_builder import PerformanceMetricsBuilder
-from app.core.config import perf_settings
+from app.config.performance import perf_settings
 
 
 @pytest.mark.asyncio

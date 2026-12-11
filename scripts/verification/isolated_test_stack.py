@@ -27,7 +27,7 @@ def check_junit(path):
     report = {"tests": len(cases), "skipped": sum(c.find("skipped") is not None for c in cases),
               "failed": sum(c.find("failure") is not None or c.find("error") is not None for c in cases)}
     print(json.dumps(report), flush=True)
-    if report["tests"] < 149 or report["skipped"] or report["failed"]:
+    if report["tests"] < 226 or report["skipped"] or report["failed"]:
         raise RuntimeError("Mandatory regression gate failed")
     return report
 

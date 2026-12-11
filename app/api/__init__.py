@@ -1,3 +1,1 @@
-from app.api import auth
-
-__all__ = ["auth"]
+"""API dependencies; active routes live in app.routers."""

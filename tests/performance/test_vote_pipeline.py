@@ -3,7 +3,7 @@ import pytest
 import asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from app.core.config import settings
+from app.config.settings import settings
 
 
 @pytest.mark.asyncio

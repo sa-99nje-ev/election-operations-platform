@@ -2,7 +2,7 @@ import statistics
 import math
 from typing import List
 from app.core.metrics import PerformanceMetrics
-from app.core.config import perf_settings
+from app.config.performance import perf_settings
 
 
 class PerformanceMetricsBuilder:

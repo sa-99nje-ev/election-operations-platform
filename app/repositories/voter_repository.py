@@ -27,14 +27,6 @@ class VoterRepository(BaseRepository[Voter]):
         result = await self.session.execute(stmt)
         return result.scalars().all()
 
-    async def update_status(self, voter_id: UUID, status: str) -> bool:
-        """Update voter operational status (ACTIVE, INACTIVE, VOTED)."""
-        voter = await self.get_by_id_for_update(voter_id)
-        if not voter:
-            return False
-        voter.status = status
-        await self.session.flush()
-        return True
 
 
     async def get_by_id_for_ballot(self, voter_id: UUID) -> Optional[Voter]:

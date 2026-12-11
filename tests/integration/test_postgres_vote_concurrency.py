@@ -574,7 +574,8 @@ async def test_audit_appends_serialize_and_deleted_entries_are_detected(postgres
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('vote_first', [True, False], ids=['vote-lock-first', 'suspension-lock-first'])
-async def test_voter_suspension_serializes_with_ballot(postgres_sessions, monkeypatch, vote_first):
+@pytest.mark.parametrize("round_index", range(20))
+async def test_voter_suspension_serializes_with_ballot(postgres_sessions, monkeypatch, vote_first, round_index):
     from app.services.voter_service import VoterService
     from app.utils.exceptions import VoterNotEligibleError
 
@@ -647,7 +648,8 @@ async def test_voter_suspension_serializes_with_ballot(postgres_sessions, monkey
 
 
 @pytest.mark.asyncio
-async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessions):
+@pytest.mark.parametrize("round_index", range(20))
+async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessions, round_index):
     from types import SimpleNamespace
 
     from app.schemas.domain import CandidateCreate
@@ -716,3 +718,104 @@ async def test_lost_response_after_commit_replays_original(postgres_sessions):
         assert replay["transaction_id"] == str(record.id)
         for model in (VotingRecord, BallotSelection, OutboxEvent):
             assert await session.scalar(select(func.count()).select_from(model)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("round_index", range(20))
+async def test_fifty_concurrent_voter_suspension_pairs(postgres_sessions, monkeypatch, round_index):
+    """Fifty independent synthetic request pairs, released together, per repetition.
+
+    Connection pool limits DB concurrency; all 100 coroutines contend concurrently.
+    Observe actual row-lock acquisition, not wall-clock response order.
+    """
+    from collections import defaultdict
+    from app.services.voter_service import VoterService
+    from app.utils.exceptions import VoterNotEligibleError
+
+    factory, _, _ = postgres_sessions
+    datasets = []
+    for i in range(50):
+        datasets.append(await _make_dataset(factory, f"Stress {round_index}-{i}",
+                                           election_id=datasets[0]["election"] if datasets else None))
+    ids_set = {d["voter"] for d in datasets}
+    ordering = defaultdict(list)
+    original_ballot = VoterRepository.get_by_id_for_ballot
+    original_update = VoterRepository.get_by_id_for_update
+
+    async def ballot_lock(repository, voter_id):
+        voter = await original_ballot(repository, voter_id)
+        if voter_id in ids_set:
+            ordering[voter_id].append(("vote", voter.status))
+        return voter
+
+    async def update_lock(repository, voter_id):
+        voter = await original_update(repository, voter_id)
+        if voter_id in ids_set:
+            ordering[voter_id].append(("suspend", voter.status))
+        return voter
+
+    monkeypatch.setattr(VoterRepository, "get_by_id_for_ballot", ballot_lock)
+    monkeypatch.setattr(VoterRepository, "get_by_id_for_update", update_lock)
+    release = asyncio.Event()
+    ready = asyncio.Barrier(101)
+
+    async def vote(ids):
+        await ready.wait()
+        await release.wait()
+        return await _submit(factory, ids, f"stress-{round_index}-{ids['voter']}")
+
+    async def suspend(ids):
+        await ready.wait()
+        await release.wait()
+        async with factory() as session:
+            actor = await session.get(User, ids["user"])
+            service = VoterService(session, VoterRepository(session), ConstituencyRepository(session))
+            return (await service.update_voter_status(ids["voter"], "suspended", actor)).status
+
+    tasks = []
+    try:
+        # Alternate task submission order to avoid privileging a single scheduling pattern.
+        for i, ids in enumerate(datasets):
+            if (i + round_index) % 2:
+                suspended = asyncio.create_task(suspend(ids))
+                accepted = asyncio.create_task(vote(ids))
+            else:
+                accepted = asyncio.create_task(vote(ids))
+                suspended = asyncio.create_task(suspend(ids))
+            tasks.extend((accepted, suspended))
+        await asyncio.wait_for(ready.wait(), timeout=15)
+        release.set()
+        outcomes = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=90)
+    finally:
+        release.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    committed = set()
+    for i, ids in enumerate(datasets):
+        vote_result, suspension_result = outcomes[2*i:2*i+2]
+        assert suspension_result == "suspended", repr(suspension_result)
+        observed = ordering[ids["voter"]]
+        assert len(observed) == 2, observed
+        if observed[0][0] == "vote":
+            assert observed == [("vote", "active"), ("suspend", "active")]
+            assert isinstance(vote_result, dict) and vote_result["status"] == "COMMITTED", repr(vote_result)
+            committed.add(ids["voter"])
+        else:
+            assert observed == [("suspend", "active"), ("vote", "suspended")]
+            assert isinstance(vote_result, VoterNotEligibleError), repr(vote_result)
+
+    async with factory() as session:
+        records = (await session.execute(select(VotingRecord))).scalars().all()
+        assert {r.voter_id for r in records} == committed
+        assert len(records) == len(committed)
+        record_ids = {r.id for r in records}
+        selections = (await session.execute(select(BallotSelection))).scalars().all()
+        events = (await session.execute(select(OutboxEvent))).scalars().all()
+        assert {s.voting_record_id for s in selections} == record_ids
+        assert {e.aggregate_id for e in events} == record_ids
+        assert len(selections) == len(events) == len(record_ids)
+        voters = (await session.execute(select(Voter))).scalars().all()
+        assert len(voters) == 50 and all(v.status == "suspended" for v in voters)

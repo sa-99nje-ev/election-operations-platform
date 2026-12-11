@@ -1,6 +1,6 @@
 """
 Core security module for password hashing and JWT token generation.
-Reads configuration dynamically from app.core.config to prevent secret leaks.
+Uses the canonical API runtime configuration.
 """
 
 from datetime import datetime, timedelta, timezone

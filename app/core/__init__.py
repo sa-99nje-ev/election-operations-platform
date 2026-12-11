@@ -6,7 +6,7 @@ __all__ = ["settings", "get_password_hash", "verify_password", "create_access_to
 
 def __getattr__(name):
     if name == "settings":
-        return import_module("app.core.config").settings
+        return import_module("app.config.settings").settings
     if name in __all__:
         return getattr(import_module("app.core.security"), name)
     raise AttributeError(name)
