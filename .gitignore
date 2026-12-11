@@ -29,3 +29,8 @@ schema_inspection/
 coverage.json
 
 compose.debug.yaml
+
+# Disposable verification evidence
+.eop-verification/
+pytest-results.xml
+install_eop_phase0.py

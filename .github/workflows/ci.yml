@@ -94,7 +94,9 @@ jobs:
       - name: Execute Pytest Suite with Coverage
         env:
           FLASK_ENV: testing
+          ENVIRONMENT: testing
           TEST_POSTGRES_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
+          MIGRATION_DATABASE_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
           TEST_POSTGRES_API_ROLE_URL: postgresql+asyncpg://election_api_test:api_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_BALLOT_ROLE_URL: postgresql+asyncpg://election_ballot_test:ballot_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_WORKER_ROLE_URL: postgresql+asyncpg://election_worker_test:worker_test_password@localhost:5432/election_db_test
@@ -108,7 +110,10 @@ jobs:
           SECRET_KEY: ci-only-secret-key
           JWT_SECRET_KEY: ci-only-jwt-signing-key
         run: |
-          uv run --locked pytest --cov=app --cov-report=xml --cov-report=term-missing tests/
+          export EOP_TEST_ISOLATION_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          uv run --locked python scripts/verification/isolated_test_stack.py --mark-ci
+          uv run --locked pytest --cov=app --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml tests/
+          uv run --locked python scripts/verification/isolated_test_stack.py --check-junit pytest-results.xml
 
       - name: Upload Test Coverage Artifact
         uses: actions/upload-artifact@v4
