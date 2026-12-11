@@ -4,10 +4,10 @@ from dash import html
 from dash.dependencies import Input, Output
 import dash_bootstrap_components as dbc
 from datetime import datetime
-from dotenv import load_dotenv
+from flask import Flask
+from dashboard.access import install_dashboard_access
 
-# Load environment variables
-load_dotenv()
+# No shared application .env is loaded by the dashboard process.
 
 from dashboard.layout import create_main_layout
 from dashboard.pages import executive, voting, voters, candidates, infrastructure, audit, performance
@@ -22,8 +22,11 @@ from dashboard.callbacks.performance import register_performance_callbacks
 # Get dashboard port from .env
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT", 8050))
 
+server = Flask(__name__)
+install_dashboard_access(server, os.getenv("DASHBOARD_ADMIN_TOKEN_SHA256", ""))
 app = dash.Dash(
     __name__,
+    server=server,
     external_stylesheets=[
         dbc.themes.DARKLY,
         "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
@@ -71,4 +74,4 @@ register_performance_callbacks(app)
 if __name__ == "__main__":
     print(f"?? Starting Dashboard on port {DASHBOARD_PORT}")
     print(f"?? Open: http://localhost:{DASHBOARD_PORT}")
-    app.run(debug=True, port=DASHBOARD_PORT)
+    app.run(debug=False, host="127.0.0.1", port=DASHBOARD_PORT)

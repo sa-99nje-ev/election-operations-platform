@@ -2,14 +2,14 @@
 from arq import create_pool
 from arq.connections import RedisSettings
 
-from app.config.settings import settings
+from app.config.settings import require_api_settings, settings
 from app.core.redis_security import QUEUE_NAME
 from app.workers.serialization import deserialize_job, serialize_job
 
 
 def redis_settings_for(identity: str) -> RedisSettings:
     if identity == "dispatcher":
-        username, password = "eop_dispatcher", settings.REDIS_DISPATCHER_PASSWORD
+        username, password = "eop_dispatcher", require_api_settings().REDIS_DISPATCHER_PASSWORD
     elif identity == "worker":
         username, password = "eop_worker", settings.REDIS_WORKER_PASSWORD
     else:

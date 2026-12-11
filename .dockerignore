@@ -1,4 +1,4 @@
-﻿.git
+.git
 .github
 .gitignore
 
@@ -36,3 +36,4 @@ compose.debug.yaml
 .redis/
 .eop-verification/
 install_eop_sec01.py
+install_eop_sec02_03.py

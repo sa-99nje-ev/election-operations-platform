@@ -16,7 +16,7 @@ engine = create_async_engine(DATABASE_URL, echo=False, pool_size=20, max_overflo
 
 AsyncSessionLocal = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
 
-BALLOT_DATABASE_URL = settings.BALLOT_DATABASE_URL
+BALLOT_DATABASE_URL = getattr(settings, "BALLOT_DATABASE_URL", None)
 if BALLOT_DATABASE_URL:
     ballot_engine = create_async_engine(
         BALLOT_DATABASE_URL,

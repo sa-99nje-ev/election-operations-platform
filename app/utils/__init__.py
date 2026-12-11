@@ -13,13 +13,6 @@ from .password import (
     PasswordVerificationError,
 )
 
-from .security import (
-    verify_password as verify_security_password,
-    get_password_hash,
-    create_access_token,
-    create_refresh_token,
-    decode_token,
-)
 
 from .enums import (
     UserRole,
@@ -132,3 +125,14 @@ __all__ = [
     "get_request_id",
     "get_logger",
 ]
+
+
+def __getattr__(name):
+    from importlib import import_module
+
+    exports = {"verify_security_password": "verify_password", "get_password_hash": "get_password_hash",
+               "create_access_token": "create_access_token", "create_refresh_token": "create_refresh_token",
+               "decode_token": "decode_token"}
+    if name in exports:
+        return getattr(import_module("app.utils.security"), exports[name])
+    raise AttributeError(name)

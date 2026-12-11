@@ -1,20 +1,38 @@
-﻿FROM python:3.11-slim
+# syntax=docker/dockerfile:1
+
+# Stage 1: Install locked production dependencies
+FROM python:3.11-alpine3.23 AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 WORKDIR /app
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy \
+    UV_NO_CACHE=1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-       gcc \
-       libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml uv.lock ./
 
-COPY requirements.txt .
+RUN uv sync --locked --no-dev --no-install-project --extra dashboard \
+    --python /usr/local/bin/python3.11
 
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+# Stage 2: Minimal runtime image
+FROM python:3.11-alpine3.23 AS runtime
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    VIRTUAL_ENV=/app/.venv \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN apk upgrade --no-cache
+
+# Remove unnecessary base-image build tools and their vulnerable vendored packages.
+# Application dependencies are supplied separately by the uv-managed virtualenv.
+RUN python -m pip uninstall --yes setuptools wheel
+
+COPY --from=builder /app/.venv /app/.venv
 
 COPY dashboard ./dashboard
 

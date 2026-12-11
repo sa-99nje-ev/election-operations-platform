@@ -1,4 +1,4 @@
-﻿name: Election Operations Platform CI/CD Pipeline
+name: Election Operations Platform CI/CD Pipeline
 
 on:
   push:
@@ -51,7 +51,7 @@ jobs:
 
       - name: Install locked dependencies
         run: |
-          uv sync --locked --all-groups
+          uv sync --locked --all-groups --extra dashboard
           uv export --locked --no-dev --no-hashes --format requirements-txt --output-file requirements.txt --quiet
           git diff --exit-code -- requirements.txt
 
@@ -90,11 +90,14 @@ jobs:
           uv run --locked pyright
           uv run --locked bandit -r app -ll -q
           uv run --locked pip-audit -r requirements.txt
+          uv export --locked --no-dev --extra dashboard --no-hashes --format requirements-txt --output-file "$RUNNER_TEMP/dashboard-requirements.txt" --quiet
+          uv run --locked pip-audit -r "$RUNNER_TEMP/dashboard-requirements.txt"
 
       - name: Execute Pytest Suite with Coverage
         env:
           FLASK_ENV: testing
           ENVIRONMENT: testing
+          EOP_RUNTIME_ROLE: api
           TEST_POSTGRES_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
           MIGRATION_DATABASE_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
           TEST_POSTGRES_API_ROLE_URL: postgresql+asyncpg://election_api_test:api_test_password@localhost:5432/election_db_test
@@ -114,7 +117,7 @@ jobs:
         run: |
           export EOP_TEST_ISOLATION_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           uv run --locked python scripts/verification/isolated_test_stack.py --mark-ci
-          uv run --locked pytest --cov=app --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml tests/
+          uv run --locked --extra dashboard pytest --cov=app --cov-report=xml --cov-report=term-missing --junitxml=pytest-results.xml tests/
           uv run --locked python scripts/verification/isolated_test_stack.py --check-junit pytest-results.xml
 
       - name: Upload Test Coverage Artifact

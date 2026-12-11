@@ -1,6 +1,7 @@
 import logging
 import os
 
+from app.config.settings import WorkerRuntimeSettings, settings
 from app.core.redis_connection import redis_settings_for
 from app.core.redis_security import QUEUE_NAME
 from app.workers.serialization import OutboxJob, deserialize_job, serialize_job
@@ -15,6 +16,8 @@ logger = logging.getLogger("arq.worker")
 
 
 async def startup(ctx: dict) -> None:
+    if settings.ENVIRONMENT.lower() in {"production", "staging"} and not isinstance(settings, WorkerRuntimeSettings):
+        raise RuntimeError("Production workers require EOP_RUNTIME_ROLE=worker")
     configure_tracing(service_name=os.getenv("OTEL_SERVICE_NAME", "election-worker"), engine=engine)
 
 

@@ -37,6 +37,12 @@ dependencies = [
     "cryptography==50.0.0",
 ]
 
+[project.optional-dependencies]
+dashboard = [
+    "pandas>=2.2,<3",
+    "dash-bootstrap-components>=2,<3",
+]
+
 [dependency-groups]
 dev = [
     "pytest==9.0.3",

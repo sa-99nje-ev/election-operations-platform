@@ -6,11 +6,11 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any
 import jwt
-from app.config.settings import settings
+from app.config.settings import require_api_settings
 import bcrypt
 
 # JWT Configuration
-SECRET_KEY = settings.JWT_SECRET_KEY
+SECRET_KEY = require_api_settings().JWT_SECRET_KEY
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))

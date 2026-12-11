@@ -30,8 +30,12 @@ GRANT SELECT (created_at) ON ballot_selections TO election_selection_role;
 GRANT SELECT (id, status, attempts), UPDATE (status, processed_at, locked_until, last_error)
     ON outbox_events TO election_worker_role;
 
-GRANT SELECT (id, national_id, full_name, status, constituency_id)
-    ON voters TO election_dashboard_role;
+REVOKE SELECT (id, national_id, full_name, status, constituency_id)
+    ON public.voters FROM election_dashboard_role;
+CREATE OR REPLACE VIEW public.dashboard_voter_counts AS
+    SELECT status, COUNT(*) AS voter_count FROM public.voters GROUP BY status;
+REVOKE ALL PRIVILEGES ON public.dashboard_voter_counts FROM PUBLIC;
+GRANT SELECT ON public.dashboard_voter_counts TO election_dashboard_role;
 GRANT SELECT (id, name, region) ON constituencies TO election_dashboard_role;
 GRANT SELECT (id, full_name, party, constituency_id) ON candidates TO election_dashboard_role;
 GRANT SELECT (id, booth_code, constituency_id) ON polling_booths TO election_dashboard_role;

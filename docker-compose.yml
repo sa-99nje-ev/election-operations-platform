@@ -1,4 +1,4 @@
-﻿services:
+services:
 
   postgres:
     image: postgres:15-alpine
@@ -95,8 +95,7 @@
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_WORKER_PASSWORD: ${REDIS_WORKER_PASSWORD:?Initialize Redis ACL credentials}
-      SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
+      EOP_RUNTIME_ROLE: worker
       ENVIRONMENT: production
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-election-worker}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
@@ -147,7 +146,8 @@
       dockerfile: Dockerfile.dashboard
     container_name: election_dashboard
     environment:
-      DATABASE_URL: postgresql+asyncpg://${ELECTION_DASHBOARD_DB_USER}:${ELECTION_DASHBOARD_DB_PASSWORD}@postgres:5432/election_db
+      DASHBOARD_DATABASE_URL: postgresql+asyncpg://${ELECTION_DASHBOARD_DB_USER}:${ELECTION_DASHBOARD_DB_PASSWORD}@postgres:5432/election_db
+      DASHBOARD_ADMIN_TOKEN_SHA256: ${DASHBOARD_ADMIN_TOKEN_SHA256:-}
       DASHBOARD_PORT: 8050
       ENVIRONMENT: production
     ports:
@@ -156,7 +156,7 @@
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8050/')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8050/healthz')\""]
       interval: 10s
       timeout: 5s
       retries: 10

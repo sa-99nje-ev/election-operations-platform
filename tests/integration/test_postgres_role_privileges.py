@@ -296,8 +296,13 @@ async def test_worker_is_limited_to_outbox_processing_columns(role_engines):
 async def test_dashboard_cannot_join_voter_identity_to_ballot_choice(role_engines):
     async with role_engines["dashboard"].connect() as connection:
         await connection.execute(text("SELECT COUNT(*) FROM voting_records"))
-        await connection.execute(text("SELECT status, COUNT(*) FROM voters GROUP BY status"))
-        await connection.execute(text("SELECT id, national_id, full_name, status, constituency_id FROM voters LIMIT 0"))
+        await connection.execute(text("SELECT status, voter_count FROM public.dashboard_voter_counts"))
+        for column in ("id", "national_id", "full_name", "status", "constituency_id", "dob", "user_id"):
+            assert not await connection.scalar(text(
+                "SELECT has_column_privilege(current_user, 'public.voters', :column, 'SELECT')"
+            ), {"column": column})
+            await _assert_statement_denied(connection, f"SELECT {column} FROM public.voters LIMIT 0")
+        await _assert_statement_denied(connection, "SELECT COUNT(*) FROM public.voters")
         await connection.execute(text("SELECT candidate_id, voted_at FROM voting_records LIMIT 0"))
         await _assert_statement_denied(connection, "SELECT voter_id FROM voting_records LIMIT 0")
         await _assert_statement_denied(connection, "SELECT candidate_id FROM ballot_selections LIMIT 0")
@@ -325,3 +330,26 @@ async def test_migrator_is_non_superuser_and_owns_migration_schema(role_engines)
             assert owner == await connection.scalar(text("SELECT current_user"))
         finally:
             await transaction.rollback()
+
+
+@pytest.mark.asyncio
+async def test_dashboard_aggregate_view_matches_authoritative_voter_counts(role_engines):
+    district = uuid.uuid4()
+    voter = uuid.uuid4()
+    async with role_engines["migrator"].begin() as conn:
+        await conn.execute(text("INSERT INTO constituencies (id, name, region) VALUES (:id, :name, 'Test')"),
+                           {"id": district, "name": "Dashboard aggregate " + str(district)})
+        await conn.execute(text("INSERT INTO voters (id, national_id, full_name, dob, constituency_id, status) "
+                                "VALUES (:id, :nid, 'Synthetic', '1990-01-01', :district, 'active')"),
+                           {"id": voter, "nid": str(voter), "district": district})
+    try:
+        async with role_engines["migrator"].connect() as conn:
+            expected = dict((await conn.execute(text("SELECT status, count(*) FROM public.voters GROUP BY status"))).all())
+        async with role_engines["dashboard"].connect() as conn:
+            actual = dict((await conn.execute(text("SELECT status, voter_count FROM public.dashboard_voter_counts"))).all())
+        assert actual == expected
+        assert actual["active"] >= 1
+    finally:
+        async with role_engines["migrator"].begin() as conn:
+            await conn.execute(text("DELETE FROM voters WHERE id=:id"), {"id": voter})
+            await conn.execute(text("DELETE FROM constituencies WHERE id=:id"), {"id": district})

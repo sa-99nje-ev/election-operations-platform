@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.config.settings import settings
+from app.config.settings import require_api_settings
 from app.core.redis_connection import create_eop_pool
 from app.core.tracing import configure_tracing
 from app.database import AsyncSessionLocal, ballot_engine, engine
@@ -24,6 +24,7 @@ from app.routers import (
 from app.services.outbox_processor_service import OutboxProcessorService
 from app.utils.exceptions import AuthorizationError
 
+settings = require_api_settings()
 logger = logging.getLogger(__name__)
 
 

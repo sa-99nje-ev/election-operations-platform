@@ -1,33 +1,27 @@
+"""Dashboard has its own explicitly configured read-only database identity."""
 import os
-from sqlalchemy import create_engine
+import logging
+
 import pandas as pd
-from dotenv import load_dotenv
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 
-# Load environment variables
-load_dotenv()
+url = os.getenv("DASHBOARD_DATABASE_URL")
+if not url:
+    raise RuntimeError("DASHBOARD_DATABASE_URL must be explicitly configured")
+parsed = make_url(url)
+if parsed.get_backend_name() != "postgresql":
+    raise RuntimeError("Dashboard requires a PostgreSQL URL")
+engine = create_engine(parsed.set(drivername="postgresql+psycopg"), echo=False,
+                       pool_pre_ping=True, pool_size=2, max_overflow=1,
+                       connect_args={"options": "-c default_transaction_read_only=on"})
 
-# Use DATABASE_URL from .env with proper fallback
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+asyncpg://election_user:sanjeev@localhost:5432/election_db"
-)
-
-# Convert asyncpg URL to sync psycopg URL for pandas
-sync_db_url = DATABASE_URL.replace(
-    "postgresql+asyncpg://",
-    "postgresql+psycopg://"
-)
-
-# Create sync engine for pandas
-engine = create_engine(sync_db_url, echo=False)
 
 def fetch_safe(query, fallback_df):
-    """
-    Execute a SQL query safely with fallback.
-    If database is unreachable, returns fallback DataFrame.
-    """
+    # Preserve the existing chart API until DASH-02 replaces remaining placeholder metrics.
+    # Never silently return fabricated fallback values on database errors.
     try:
         return pd.read_sql(query, engine)
-    except Exception as e:
-        print(f"?? Database query failed: {e}")
-        return fallback_df
+    except Exception:
+        logging.getLogger(__name__).warning("Dashboard database query failed")
+        raise

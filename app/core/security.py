@@ -12,7 +12,9 @@ from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
 
-from app.config.settings import settings
+from app.config.settings import require_api_settings
+
+settings = require_api_settings()
 
 _argon2 = Argon2Hasher()
 _bcrypt = BcryptHasher()
