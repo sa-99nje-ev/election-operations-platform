@@ -1,7 +1,6 @@
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -9,7 +8,7 @@ from opentelemetry import trace
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.repositories.outbox_event_repository import OutboxEventRepository
+from app.repositories.outbox_event_repository import OutboxEventRepository, database_now
 from app.core.tracing import extract_trace_context
 from app.core.redis_security import JOB_PREFIX
 from app.models.outbox_event import OutboxEvent
@@ -48,7 +47,7 @@ class OutboxProcessorService:
         if not vote_ids:
             return 0
 
-        created_at = datetime.now(timezone.utc)
+        created_at = await database_now(self.session)
         rows = [
             {
                 "id": uuid.uuid4(),
@@ -84,39 +83,57 @@ class OutboxProcessorService:
 
         with trace.get_tracer(__name__).start_as_current_span("outbox.claim"):
             events = await self.outbox_repo.claim_pending(limit=limit)
+            # Capture immutable claim data before releasing locks. ORM rows may
+            # subsequently be changed by another process or expired by a session.
+            claims = [(e.id, e.delivery_generation, e.attempts, e.trace_context) for e in events]
             await self.session.commit()
 
         dispatched = 0
-        for event in events:
-            carrier = json.loads(event.trace_context) if event.trace_context else {}
+        for event_id, generation, attempt, trace_context in claims:
+            try:
+                carrier = json.loads(trace_context) if trace_context else {}
+                if not isinstance(carrier, dict):
+                    carrier = {}
+            except (TypeError, ValueError):
+                carrier = {}
+            job_payload = {"event_id": str(event_id), "delivery_generation": generation,
+                           "claim_attempt": attempt, "trace_context": carrier}
             parent_context = extract_trace_context(carrier)
             with trace.get_tracer(__name__).start_as_current_span("outbox.dispatch", context=parent_context):
                 try:
-                    await self.arq_pool.enqueue_job(
-                        "process_outbox_event",
-                        str(event.id),
-                        event.attempts,
-                        trace_context=carrier,
-                        _job_id=f"{JOB_PREFIX}-{event.id}-{event.attempts}",
+                    job = await self.arq_pool.enqueue_job(
+                        "process_outbox_event", job_payload,
+                        _job_id=f"{JOB_PREFIX}-{event_id}-g{generation}-a{attempt}",
                     )
-                except Exception as exc:
-                    await self.outbox_repo.mark_retry(event.id, repr(exc))
+                except Exception:
+                    await self.outbox_repo.mark_retry(event_id, generation, attempt)
                     await self.session.commit()
-                    logger.exception("Outbox dispatch failed")
+                    logger.warning("Outbox dispatch failed")
                     continue
+                if job is None:
+                    await self.outbox_repo.mark_retry(event_id, generation, attempt, suppressed=True)
+                    await self.session.commit()
+                    logger.warning("Outbox job identity suppressed")
+                    continue
+                # The worker may already have acknowledged. A stale dispatch
+                # outcome must never overwrite a newer claim or acknowledgement.
+                await self.outbox_repo.record_dispatch_outcome(event_id, generation, attempt)
+                await self.session.commit()
                 dispatched += 1
-
         return dispatched
 
-    async def requeue_failed(self, event_id: UUID, actor: User) -> bool:
+    async def requeue_failed(self, event_id: UUID, actor: User) -> int | None:
         authorize_action(actor, "outbox.requeue")
         event = await self.outbox_repo.get_by_id_for_update(event_id)
         if event is None or event.status != "FAILED":
-            return False
+            return None
         event.status = "RETRY"
+        event.delivery_generation += 1
         event.attempts = 0
-        event.available_at = event.created_at
+        event.available_at = await database_now(self.session)
         event.locked_until = None
         event.last_error = None
+        event.last_dispatch_outcome = None
+        generation = event.delivery_generation
         await self.session.commit()
-        return True
+        return generation

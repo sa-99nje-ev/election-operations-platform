@@ -41,5 +41,6 @@ def deserialize_job(data: bytes) -> dict[str, Any]:
 class OutboxJob(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: UUID
+    delivery_generation: int = Field(strict=True, ge=0, le=2147483647)
     claim_attempt: int = Field(strict=True, ge=1, le=64)
     trace_context: dict[str, str] | None = None

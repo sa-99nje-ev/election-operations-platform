@@ -45,6 +45,7 @@ async def test_dispatches_redacted_event_with_attempt_scoped_job_id(outbox_proce
 
         async def enqueue_job(self, name, *args, **kwargs):
             self.jobs.append((name, args, kwargs))
+            return object()
 
     arq_pool = FakeArq()
     processor = OutboxProcessorService(session=session, arq_pool=arq_pool)
@@ -53,9 +54,10 @@ async def test_dispatches_redacted_event_with_attempt_scoped_job_id(outbox_proce
     assert dispatched == 1
     name, args, kwargs = arq_pool.jobs[0]
     assert name == "process_outbox_event"
-    assert args == (str(event.id), 1)
-    assert kwargs["_job_id"] == f"{JOB_PREFIX}-{event.id}-1"
-    assert kwargs["trace_context"]["traceparent"].startswith("00-")
+    assert args == ({"event_id": str(event.id), "delivery_generation": 0, "claim_attempt": 1,
+                     "trace_context": {"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"}},)
+    assert kwargs["_job_id"] == f"{JOB_PREFIX}-{event.id}-g0-a1"
+    assert args[0]["trace_context"]["traceparent"].startswith("00-")
 
     reloaded = await session.get(OutboxEvent, event.id)
     assert reloaded.status == "PROCESSING"
@@ -143,6 +145,7 @@ async def test_expired_processing_lease_is_reclaimed(outbox_processor_session):
 
         async def enqueue_job(self, *args, **kwargs):
             self.jobs.append((args, kwargs))
+            return object()
 
     arq_pool = FakeArq()
     processor = OutboxProcessorService(session=session, arq_pool=arq_pool)
@@ -152,7 +155,7 @@ async def test_expired_processing_lease_is_reclaimed(outbox_processor_session):
     assert reloaded.status == "PROCESSING"
     assert reloaded.attempts == 3
     assert len(arq_pool.jobs) == 1
-    assert arq_pool.jobs[0][1]["_job_id"] == f"{JOB_PREFIX}-{event.id}-3"
+    assert arq_pool.jobs[0][1]["_job_id"] == f"{JOB_PREFIX}-{event.id}-g0-a3"
 
 
 @pytest.mark.asyncio
@@ -171,8 +174,83 @@ async def test_failed_event_requires_explicit_requeue(outbox_processor_session):
     await session.commit()
 
     processor = OutboxProcessorService(session=session)
-    assert await processor.requeue_failed(event.id, actor=SimpleNamespace(role="ADMIN", constituency_id=None)) is True
+    assert await processor.requeue_failed(event.id, actor=SimpleNamespace(role="ADMIN", constituency_id=None)) == 1
     reloaded = await session.get(OutboxEvent, event.id)
     assert reloaded.status == "RETRY"
     assert reloaded.attempts == 0
     assert reloaded.last_error is None
+
+@pytest.mark.asyncio
+async def test_suppressed_enqueue_is_not_success(outbox_processor_session):
+    from app.repositories.outbox_event_repository import database_now
+
+    session = outbox_processor_session
+    event = OutboxEvent(aggregate_id=uuid.uuid4(), event_type="test.suppressed", payload="{}")
+    session.add(event)
+    await session.commit()
+
+    class RetainedJob:
+        async def enqueue_job(self, *args, **kwargs):
+            return None
+
+    before = await database_now(session)
+    assert await OutboxProcessorService(session, RetainedJob()).drain_pending() == 0
+    await session.refresh(event)
+    assert event.status == "RETRY" and event.attempts == 1
+    assert event.last_dispatch_outcome == "DUPLICATE_SUPPRESSED"
+    assert event.locked_until is None
+    when = event.available_at.replace(tzinfo=timezone.utc)
+    assert when >= before + timedelta(seconds=60)
+
+
+@pytest.mark.asyncio
+async def test_requeue_fences_old_generation_and_uses_new_identity(outbox_processor_session):
+    from app.repositories.outbox_event_repository import OutboxEventRepository
+
+    session = outbox_processor_session
+    event = OutboxEvent(aggregate_id=uuid.uuid4(), event_type="test.generation", payload="{}",
+                        status="FAILED", attempts=1, delivery_generation=0)
+    session.add(event)
+    await session.commit()
+    ids = []
+
+    class Queue:
+        async def enqueue_job(self, name, payload, **kwargs):
+            assert payload["delivery_generation"] == 1 and payload["claim_attempt"] == 1
+            ids.append(kwargs["_job_id"])
+            return object()
+
+    processor = OutboxProcessorService(session, Queue())
+    assert await processor.requeue_failed(event.id, SimpleNamespace(role="ADMIN")) == 1
+    assert await processor.drain_pending() == 1
+    assert ids == [f"{JOB_PREFIX}-{event.id}-g1-a1"]
+    repo = OutboxEventRepository(session)
+    assert await repo.acknowledge_claim(event.id, 0, 1) == "STALE"
+    assert not await repo.mark_retry(event.id, 0, 1)
+    assert not await repo.record_dispatch_outcome(event.id, 0, 1)
+    assert await repo.acknowledge_claim(event.id, 1, 1) == "PROCESSED"
+    assert await repo.acknowledge_claim(event.id, 1, 1) == "PROCESSED"
+    assert not await repo.mark_retry(event.id, 1, 1)
+    assert not await repo.record_dispatch_outcome(event.id, 1, 1)
+    await session.commit()
+    await session.refresh(event)
+    assert event.status == "PROCESSED" and event.last_dispatch_outcome == "ACKNOWLEDGED"
+
+
+@pytest.mark.asyncio
+async def test_suppression_on_last_attempt_is_terminal(outbox_processor_session):
+    session = outbox_processor_session
+    event = OutboxEvent(aggregate_id=uuid.uuid4(), event_type="test.final", payload="{}",
+                        status="RETRY", attempts=7)
+    session.add(event)
+    await session.commit()
+
+    class Queue:
+        async def enqueue_job(self, *args, **kwargs):
+            return None
+
+    assert await OutboxProcessorService(session, Queue()).drain_pending() == 0
+    await session.refresh(event)
+    assert event.status == "FAILED" and event.attempts == 8
+    assert event.last_dispatch_outcome == "DUPLICATE_SUPPRESSED"
+    assert event.locked_until is None

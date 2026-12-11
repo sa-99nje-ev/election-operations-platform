@@ -69,7 +69,7 @@ async def test_stale_worker_claim_cannot_acknowledge_newer_attempt(in_memory_db)
     with patch("app.workers.voting_worker.AsyncSessionLocal", in_memory_db):
         stale = await process_outbox_event({}, str(event.id), 1, {})
 
-    assert stale["status"] == "PROCESSING"
+    assert stale["status"] == "STALE"
     async with in_memory_db() as session:
         persisted = await session.get(OutboxEvent, event.id)
         assert persisted.status == "PROCESSING"

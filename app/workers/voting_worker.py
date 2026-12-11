@@ -23,18 +23,27 @@ async def startup(ctx: dict) -> None:
 
 async def process_outbox_event(
     ctx: dict,
-    event_id: str,
-    claim_attempt: int,
+    payload: dict | str,
+    claim_attempt: int | None = None,
     trace_context: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Idempotently acknowledge a durable outbox event delivered by ARQ."""
-    job = OutboxJob(event_id=event_id, claim_attempt=claim_attempt, trace_context=trace_context)
+    """Acknowledge a fenced claim; legacy positional jobs map only to generation zero."""
+    if isinstance(payload, dict):
+        if claim_attempt is not None or trace_context is not None:
+            raise ValueError("Unexpected positional job arguments")
+        job = OutboxJob.model_validate(payload)
+    elif isinstance(payload, str):
+        job = OutboxJob(event_id=payload, delivery_generation=0,
+                        claim_attempt=claim_attempt, trace_context=trace_context)
+    else:
+        raise ValueError("Invalid outbox job payload")
+    event_id = str(job.event_id)
     parent_context = extract_trace_context(job.trace_context)
     with trace.get_tracer(__name__).start_as_current_span("outbox.consume", context=parent_context) as span:
         async with AsyncSessionLocal() as session:
             try:
                 repository = OutboxEventRepository(session)
-                status = await repository.acknowledge_claim(job.event_id, job.claim_attempt)
+                status = await repository.acknowledge_claim(job.event_id, job.delivery_generation, job.claim_attempt)
                 await session.commit()
             except SQLAlchemyError:
                 await session.rollback()

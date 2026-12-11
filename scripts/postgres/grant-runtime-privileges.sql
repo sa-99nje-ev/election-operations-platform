@@ -28,7 +28,7 @@ GRANT SELECT (id, created_at) ON outbox_events TO election_ballot_role;
 GRANT INSERT ON ballot_selections TO election_selection_role;
 GRANT SELECT (created_at) ON ballot_selections TO election_selection_role;
 
-GRANT SELECT (id, status, attempts), UPDATE (status, processed_at, locked_until, last_error)
+GRANT SELECT (id, status, attempts, delivery_generation), UPDATE (status, processed_at, locked_until, last_error, last_dispatch_outcome)
     ON outbox_events TO election_worker_role;
 
 REVOKE SELECT (id, national_id, full_name, status, constituency_id)

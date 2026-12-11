@@ -20,7 +20,7 @@ from app.models.voting_record import VotingRecord
 from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.candidate_repository import CandidateRepository
 from app.repositories.election_repository import ElectionRepository
-from app.repositories.outbox_event_repository import OutboxEventRepository
+from app.repositories.outbox_event_repository import OutboxEventRepository, database_now
 from app.repositories.polling_booth_repository import PollingBoothRepository
 from app.repositories.voter_repository import VoterRepository
 from app.repositories.voting_record_repository import VotingRecordRepository
@@ -145,7 +145,8 @@ class VotingService:
                                                  booth_id=booth_id, selection_hash=selection_hash))
                 self.session.add(OutboxEvent(aggregate_type="voting_record", aggregate_id=record_id,
                                              event_type="vote.accepted", payload=json.dumps({"vote_id": str(record_id)}, sort_keys=True),
-                                             trace_context=json.dumps(inject_trace_context(), sort_keys=True)))
+                                             trace_context=json.dumps(inject_trace_context(), sort_keys=True),
+                                             available_at=await database_now(self.session)))
                 await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()

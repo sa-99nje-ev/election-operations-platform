@@ -86,7 +86,7 @@ def test_full_alembic_upgrade_in_isolated_postgres_schema(monkeypatch):
             "audit_chain_state",
             "audit_checkpoints",
         }.issubset(table_names)
-        assert revision == "c3d06e5f7a21"
+        assert revision == "d4e07f6a8b32"
         assert "constituency_id" in user_columns
         assert [row.sequence_number for row in audit_rows] == [1, 2]
         assert audit_rows[0].previous_hash is None
@@ -248,7 +248,7 @@ def test_phase2b_migration_roundtrip_and_storage_constraints(monkeypatch):
         with engine.begin() as conn:
             conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
             assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 1
-            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'c3d06e5f7a21'
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'd4e07f6a8b32'
 
 
 def test_phase2b_invalid_legacy_data_blocks_upgrade(monkeypatch):
@@ -274,3 +274,33 @@ def test_phase2b_downgrade_blocks_cross_voter_key_collisions(monkeypatch):
             conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
             assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 2
             assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'b2c05d4e6f10'
+
+def test_m04_generation_constraints_and_roundtrip(monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    with phase2b_schema(monkeypatch) as (engine, schema, config):
+        command.upgrade(config, 'c3d06e5f7a21')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            conn.execute(text("INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, attempts) VALUES (:id, 'voting_record', :aggregate, 'test.m04', '{}', 'RETRY', 2)"),
+                         {'id': uuid.uuid4(), 'aggregate': uuid.uuid4()})
+        command.upgrade(config, 'head')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text('SELECT delivery_generation FROM outbox_events')) == 1
+            assert conn.scalar(text('SELECT attempts FROM outbox_events')) == 2
+        for sql in ("UPDATE outbox_events SET delivery_generation=-1", "UPDATE outbox_events SET status='INVALID'"):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                conn.execute(text(sql))
+        command.downgrade(config, 'c3d06e5f7a21')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text('SELECT status FROM outbox_events')) == 'PENDING'
+            assert 'delivery_generation' not in {c['name'] for c in inspect(conn).get_columns('outbox_events')}
+        command.upgrade(config, 'head')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            conn.execute(text("UPDATE outbox_events SET last_dispatch_outcome='ENQUEUED'"))
+        with pytest.raises(RuntimeError, match='Outbox fencing downgrade blocked'):
+            command.downgrade(config, 'c3d06e5f7a21')

@@ -13,7 +13,7 @@ def test_worker_uses_json_contract():
     assert WorkerSettings.job_serializer is serialize_job
     assert WorkerSettings.job_deserializer is deserialize_job
     assert WorkerSettings.queue_name == QUEUE_NAME
-    job = {"f": "process_outbox_event", "a": [str(uuid.uuid4()), 1], "k": {"trace_context": {}}}
+    job = {"f": "process_outbox_event", "a": [{"event_id": str(uuid.uuid4()), "delivery_generation": 0, "claim_attempt": 1}], "k": {}}
     assert deserialize_job(serialize_job(job)) == job
 
 
@@ -26,14 +26,14 @@ def test_invalid_wire_payload_rejected(payload):
 @pytest.mark.parametrize("attempt", [0, -1, 65, "1", True])
 def test_invalid_claim_attempt_rejected(attempt):
     with pytest.raises(ValidationError):
-        OutboxJob(event_id=str(uuid.uuid4()), claim_attempt=attempt)
+        OutboxJob(event_id=str(uuid.uuid4()), delivery_generation=0, claim_attempt=attempt)
 
 
 def test_invalid_uuid_and_extra_fields_rejected():
     with pytest.raises(ValidationError):
-        OutboxJob(event_id="bad", claim_attempt=1)
+        OutboxJob(event_id="bad", delivery_generation=0, claim_attempt=1)
     with pytest.raises(ValidationError):
-        OutboxJob.model_validate({"event_id": str(uuid.uuid4()), "claim_attempt": 1, "extra": True})
+        OutboxJob.model_validate({"event_id": str(uuid.uuid4()), "delivery_generation": 0, "claim_attempt": 1, "extra": True})
 
 
 def test_acl_is_hash_only_and_distinct():
@@ -44,3 +44,8 @@ def test_acl_is_hash_only_and_distinct():
     assert "+config" not in result and "+flushall" not in result
     with pytest.raises(ValueError):
         render_acl(dict.fromkeys(USERS, "a" * 64))
+
+@pytest.mark.parametrize("generation", [-1, "0", True])
+def test_invalid_generation_rejected(generation):
+    with pytest.raises(ValidationError):
+        OutboxJob(event_id=str(uuid.uuid4()), delivery_generation=generation, claim_attempt=1)

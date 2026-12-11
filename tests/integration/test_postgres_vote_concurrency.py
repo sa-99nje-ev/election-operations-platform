@@ -421,6 +421,7 @@ async def test_reconciler_creates_redacted_event_for_committed_vote(postgres_ses
 
         async def enqueue_job(self, name, *args, **kwargs):
             self.jobs.append((name, args, kwargs))
+            return object()
 
     arq_pool = FakeArq()
     async with factory() as session:
@@ -819,3 +820,33 @@ async def test_fifty_concurrent_voter_suspension_pairs(postgres_sessions, monkey
         assert len(selections) == len(events) == len(record_ids)
         voters = (await session.execute(select(Voter))).scalars().all()
         assert len(voters) == 50 and all(v.status == "suspended" for v in voters)
+
+@pytest.mark.asyncio
+async def test_database_clock_lease_expiry_and_stale_attempt(postgres_sessions):
+    from app.repositories.outbox_event_repository import database_now
+
+    factory, _, _ = postgres_sessions
+    async with factory() as session:
+        event = OutboxEvent(aggregate_id=uuid.uuid4(), event_type="test.db.clock", payload="{}")
+        session.add(event)
+        await session.commit()
+        event_id = event.id
+        repo = OutboxEventRepository(session)
+        now = await database_now(session)
+        claims = await repo.claim_pending(lease_seconds=1)
+        assert len(claims) == 1 and claims[0].attempts == 1
+        assert claims[0].locked_until >= now
+        await session.commit()
+    async with factory() as session:
+        assert not await OutboxEventRepository(session).claim_pending()
+        await session.commit()
+    await asyncio.sleep(1.5)
+    async with factory() as session:
+        repo = OutboxEventRepository(session)
+        claims = await repo.claim_pending()
+        assert len(claims) == 1 and claims[0].id == event_id and claims[0].attempts == 2
+        await session.commit()
+        assert await repo.acknowledge_claim(event_id, 0, 1) == "STALE"
+        assert not await repo.mark_retry(event_id, 0, 1)
+        assert await repo.acknowledge_claim(event_id, 0, 2) == "PROCESSED"
+        await session.commit()
