@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from app.core.http_security import HttpSecurityMiddleware
 
 from app.config.settings import require_api_settings
 from app.core.redis_connection import create_eop_pool
@@ -78,7 +80,10 @@ app = FastAPI(
     version="0.1.0",
     description="Election Operations Platform API",
     lifespan=lifespan,
+    root_path=settings.EOP_API_ROOT_PATH,
 )
+app.add_middleware(HttpSecurityMiddleware)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
 
 
 @app.exception_handler(AuthorizationError)

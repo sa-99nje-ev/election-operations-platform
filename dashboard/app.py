@@ -5,6 +5,7 @@ from dash.dependencies import Input, Output
 import dash_bootstrap_components as dbc
 from datetime import datetime
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 from dashboard.access import install_dashboard_access
 
 # No shared application .env is loaded by the dashboard process.
@@ -23,6 +24,8 @@ from dashboard.callbacks.performance import register_performance_callbacks
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT", 8050))
 
 server = Flask(__name__)
+if os.getenv("EOP_DASHBOARD_BEHIND_PROXY") == "1":
+    server.wsgi_app = ProxyFix(server.wsgi_app, x_proto=1)
 install_dashboard_access(server, os.getenv("DASHBOARD_ADMIN_TOKEN_SHA256", ""))
 app = dash.Dash(
     __name__,
@@ -70,6 +73,21 @@ register_candidate_callbacks(app)
 register_infrastructure_callbacks(app)
 register_audit_callbacks(app)
 register_performance_callbacks(app)
+
+# Compute after all callbacks have been registered. Dash provides hashes of its inline scripts.
+_dash_hashes = " ".join(app.csp_hashes())
+
+
+@server.after_request
+def add_dashboard_csp(response):
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-eval' " + _dash_hashes + "; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
+        "font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
+        "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    return response
 
 if __name__ == "__main__":
     print(f"?? Starting Dashboard on port {DASHBOARD_PORT}")

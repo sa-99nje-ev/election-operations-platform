@@ -155,6 +155,12 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
 
+      - name: Validate dashboard and TLS proxy builds
+        run: |
+          docker build -f Dockerfile.dashboard -t election-dashboard:ci .
+          docker build -f ops/caddy/Dockerfile -t election-proxy:ci .
+          docker run --rm election-proxy:ci caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
       - name: Validate Docker Compose Orchestration
         env:
           POSTGRES_BOOTSTRAP_USER: election_admin

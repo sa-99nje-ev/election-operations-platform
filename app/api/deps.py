@@ -16,7 +16,7 @@ from app.utils.authorization import PERMISSIONS, authorize_role
 from app.utils.exceptions import AuthorizationError
 
 # Connects /auth/login as the token URL for FastAPI Swagger UI docs
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 TokenDep = Annotated[str, Depends(oauth2_scheme)]

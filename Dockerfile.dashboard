@@ -36,6 +36,9 @@ COPY --from=builder /app/.venv /app/.venv
 
 COPY dashboard ./dashboard
 
+RUN addgroup -S -g 10001 eop && adduser -S -D -H -u 10001 -G eop eop
+USER 10001:10001
+
 EXPOSE 8050
 
 CMD ["gunicorn", "--bind", "0.0.0.0:8050", "--workers", "2", "--timeout", "120", "dashboard.app:server"]

@@ -52,14 +52,21 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: election_api
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: postgresql+asyncpg://${ELECTION_API_DB_USER}:${ELECTION_API_DB_PASSWORD}@postgres:5432/election_db
       BALLOT_DATABASE_URL: postgresql+asyncpg://${ELECTION_BALLOT_DB_USER}:${ELECTION_BALLOT_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_DISPATCHER_PASSWORD: ${REDIS_DISPATCHER_PASSWORD:?Initialize Redis ACL credentials}
-      SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Configure a strong API JWT key}
+      ALLOWED_HOSTS: '["localhost","127.0.0.1"]'
+      EOP_API_ROOT_PATH: /api
+      FORWARDED_ALLOW_IPS: ${EOP_PROXY_IP:-172.30.254.2}
       ENVIRONMENT: production
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-election-api}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
@@ -67,8 +74,7 @@ services:
     networks:
       - default
       - queue
-    ports:
-      - "127.0.0.1:8000:8000"
+      - ingress
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,6 +96,11 @@ services:
     networks:
       - default
       - queue
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: postgresql+asyncpg://${ELECTION_WORKER_DB_USER}:${ELECTION_WORKER_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
@@ -123,6 +134,11 @@ services:
           echo "Runtime grants skipped; set APPLY_RUNTIME_PRIVILEGES=YES after review.";
         fi
     profiles: ["migration"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: postgresql+asyncpg://${ELECTION_MIGRATOR_DB_USER}:${ELECTION_MIGRATOR_DB_PASSWORD}@postgres:5432/election_db
       MIGRATION_DATABASE_URL: postgresql+asyncpg://${ELECTION_MIGRATOR_DB_USER}:${ELECTION_MIGRATOR_DB_PASSWORD}@postgres:5432/election_db
@@ -136,8 +152,8 @@ services:
     container_name: election_jaeger
     profiles: ["observability"]
     ports:
-      - "16686:16686"
-      - "4318:4318"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
     restart: unless-stopped
 
   dashboard:
@@ -145,13 +161,20 @@ services:
       context: .
       dockerfile: Dockerfile.dashboard
     container_name: election_dashboard
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DASHBOARD_DATABASE_URL: postgresql+asyncpg://${ELECTION_DASHBOARD_DB_USER}:${ELECTION_DASHBOARD_DB_PASSWORD}@postgres:5432/election_db
       DASHBOARD_ADMIN_TOKEN_SHA256: ${DASHBOARD_ADMIN_TOKEN_SHA256:-}
       DASHBOARD_PORT: 8050
+      EOP_DASHBOARD_BEHIND_PROXY: "1"
       ENVIRONMENT: production
-    ports:
-      - "127.0.0.1:8050:8050"
+    networks:
+      - default
+      - ingress
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,10 +185,45 @@ services:
       retries: 10
     restart: unless-stopped
 
+
+  proxy:
+    build:
+      context: .
+      dockerfile: ops/caddy/Dockerfile
+      args:
+        CADDY_BASE: ${EOP_CADDY_BASE:-caddy:2.11.9-alpine}
+    container_name: election_proxy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:8443:8443"
+    networks:
+      ingress:
+        ipv4_address: ${EOP_PROXY_IP:-172.30.254.2}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
+  caddy_data:
+  caddy_config:
 
 networks:
   queue:
     internal: true
+  ingress:
+    ipam:
+      config:
+        - subnet: ${EOP_INGRESS_SUBNET:-172.30.254.0/28}
+          ip_range: 172.30.254.8/29

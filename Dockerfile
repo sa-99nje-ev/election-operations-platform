@@ -39,6 +39,10 @@ COPY migrations ./migrations
 COPY scripts/postgres/grant-runtime-privileges.sql ./scripts/postgres/grant-runtime-privileges.sql
 COPY scripts/postgres/apply_runtime_privileges.py ./scripts/postgres/apply_runtime_privileges.py
 COPY alembic.ini .
+COPY scripts/security/rotate_legacy_admin.py ./scripts/security/rotate_legacy_admin.py
+
+RUN addgroup -S -g 10001 eop && adduser -S -D -H -u 10001 -G eop eop
+USER 10001:10001
 
 EXPOSE 8000
 

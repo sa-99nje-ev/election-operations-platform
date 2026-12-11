@@ -45,9 +45,21 @@ class CandidateCreate(CandidateBase):
     pass
 
 
-class CandidateResponse(CandidateBase):
+class CandidatePublic(BaseModel):
     id: uuid.UUID
+    full_name: str
+    party: str
+    constituency_id: uuid.UUID
     model_config = ConfigDict(from_attributes=True)
+
+
+class CandidateAdmin(CandidatePublic):
+    national_id: str
+    user_id: uuid.UUID | None
+
+
+# Backward-compatible import for the privileged registration endpoint.
+CandidateResponse = CandidateAdmin
 
 
 class VoterBase(BaseModel):

@@ -77,7 +77,12 @@ async def get_voter(
         authorize_action(current_user, "voter.read", voter.constituency_id)
     except AuthorizationError as exc:
         raise HTTPException(status_code=403, detail=exc.message) from exc
-    return voter
+    response = VoterResponse.model_validate(voter)
+    if current_user.role.upper() == "VOTER":
+        identifier = response.national_id
+        masked = "X" * len(identifier) if len(identifier) <= 4 else "X" * (len(identifier) - 4) + identifier[-4:]
+        response = response.model_copy(update={"national_id": masked})
+    return response
 
 
 @router.post("/{voter_id}/identity-verifications", status_code=status.HTTP_201_CREATED)

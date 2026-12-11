@@ -3,6 +3,7 @@ import os
 
 from pydantic import ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
+from sqlalchemy.engine import make_url
 
 
 class RuntimeSettings(BaseSettings):
@@ -13,7 +14,7 @@ class RuntimeSettings(BaseSettings):
     REDIS_HOST: str = "localhost"
     REDIS_PORT: int = 6379
     REDIS_WORKER_PASSWORD: SecretStr | None = None
-    model_config = ConfigDict(env_file=".env", extra="ignore")
+    model_config = ConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     def model_post_init(self, __context):
         self.DEBUG = self.ENVIRONMENT.lower() == "development"
@@ -22,6 +23,8 @@ class RuntimeSettings(BaseSettings):
 class Settings(RuntimeSettings):
     BALLOT_DATABASE_URL: str | None = None
     JWT_SECRET_KEY: str = "replace-me-in-production"
+    ALLOWED_HOSTS: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1", "test", "testserver", "load.test", "synthetic.invalid"])
+    EOP_API_ROOT_PATH: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -29,12 +32,22 @@ class Settings(RuntimeSettings):
 
     @model_validator(mode="after")
     def reject_placeholder_production_secret(self):
-        if self.ENVIRONMENT.lower() != "production":
+        if self.ENVIRONMENT.lower() not in {"production", "staging"}:
             return self
-        if self.JWT_SECRET_KEY.strip() in {"", "replace-me-in-production"}:
-            raise ValueError("JWT_SECRET_KEY must be configured with a non-placeholder value in production")
-        if "election_user:change_me@" in self.DATABASE_URL:
-            raise ValueError("DATABASE_URL must be configured with non-placeholder credentials in production")
+        key = self.JWT_SECRET_KEY.strip()
+        if len(key) < 32 or key.lower() in {"replace-me-in-production", "your-jwt-secret-change-this"} or key.lower().startswith("dev_jwt_secret"):
+            raise ValueError("JWT_SECRET_KEY must be configured with at least 32 non-placeholder characters")
+        for raw in (self.DATABASE_URL, self.BALLOT_DATABASE_URL):
+            if raw is None:
+                continue
+            try:
+                url = make_url(raw)
+            except Exception:
+                raise ValueError("DATABASE_URL must be configured as a valid PostgreSQL URL") from None
+            if url.drivername != "postgresql+asyncpg" or not url.username or not url.password or url.password.lower() in {"change_me", "changeme", "password", "replace-me-in-production"}:
+                raise ValueError("DATABASE_URL must be configured with non-placeholder credentials in production")
+        if not self.ALLOWED_HOSTS or any("*" in host for host in self.ALLOWED_HOSTS):
+            raise ValueError("Explicit trusted hosts required in secure environments")
         return self
 
 
