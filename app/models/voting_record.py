@@ -22,7 +22,9 @@ class VotingRecord(Base):
     __tablename__ = "voting_records"
     __table_args__ = (
         sa.UniqueConstraint("voter_id", "election_id", name="uq_voting_records_voter_election"),
-        sa.UniqueConstraint("idempotency_key", name="uq_voting_records_idempotency_key"),
+        sa.UniqueConstraint("voter_id", "idempotency_key", name="uq_voting_records_voter_idempotency"),
+        sa.CheckConstraint("polling_booth_id IS NOT NULL AND polling_booth_id = booth_id", name="ck_vote_booth_agreement"),
+        sa.CheckConstraint("status IS NOT NULL AND status = 'COMMITTED'", name="ck_vote_status"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -38,11 +40,10 @@ class VotingRecord(Base):
     election_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("elections.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     idempotency_key: Mapped[str] = mapped_column(
         String(128),
-        unique=True,
         nullable=True,
     )
     status: Mapped[str] = mapped_column(String(20), default="COMMITTED", nullable=False)
@@ -59,7 +60,7 @@ class VotingRecord(Base):
     booth_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("polling_booths.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     polling_booth_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -82,7 +83,7 @@ class VotingRecord(Base):
     booth: Mapped["PollingBooth"] = relationship(
         "PollingBooth",
         back_populates="voting_records",
-        foreign_keys=[polling_booth_id],
+        foreign_keys=[booth_id],
     )
     ballot_selection: Mapped["BallotSelection"] = relationship(
         "BallotSelection",

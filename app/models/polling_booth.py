@@ -13,7 +13,11 @@ if TYPE_CHECKING:
 
 class PollingBooth(Base):
     __tablename__ = "polling_booths"
-    __table_args__ = (CheckConstraint("ballot_lock_marker = 0", name="ck_polling_booths_ballot_lock_marker"),)
+    __table_args__ = (
+        CheckConstraint("ballot_lock_marker = 0", name="ck_polling_booths_ballot_lock_marker"),
+        CheckConstraint("status IN ('OPEN','CLOSED')", name="ck_booth_status"),
+        CheckConstraint("capacity BETWEEN 1 AND 10000", name="ck_booth_capacity"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     booth_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
@@ -27,5 +31,5 @@ class PollingBooth(Base):
 
     constituency: Mapped["Constituency"] = relationship("Constituency", back_populates="polling_booths")
     voting_records: Mapped[list["VotingRecord"]] = relationship(
-        "VotingRecord", back_populates="booth", foreign_keys="VotingRecord.polling_booth_id"
+        "VotingRecord", back_populates="booth", foreign_keys="VotingRecord.booth_id"
     )

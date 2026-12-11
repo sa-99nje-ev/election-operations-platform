@@ -362,3 +362,11 @@ async def test_ballot_voter_lock_privilege_without_status_update(role_engines):
         assert await connection.scalar(text("SELECT has_column_privilege(current_user, 'voters', 'ballot_lock_marker', 'UPDATE')"))
         assert not await connection.scalar(text("SELECT has_column_privilege(current_user, 'voters', 'status', 'UPDATE')"))
         await _assert_statement_denied(connection, "UPDATE voters SET status='active' WHERE false")
+
+@pytest.mark.asyncio
+async def test_reporting_roles_use_canonical_booth_only(role_engines):
+    for role in ('api', 'dashboard'):
+        async with role_engines[role].connect() as conn:
+            await conn.execute(text('SELECT booth_id FROM voting_records LIMIT 0'))
+            assert not await conn.scalar(text("SELECT has_column_privilege(current_user, 'voting_records', 'polling_booth_id', 'SELECT')"))
+            await _assert_statement_denied(conn, 'SELECT polling_booth_id FROM voting_records LIMIT 0')

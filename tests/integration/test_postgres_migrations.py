@@ -86,7 +86,7 @@ def test_full_alembic_upgrade_in_isolated_postgres_schema(monkeypatch):
             "audit_chain_state",
             "audit_checkpoints",
         }.issubset(table_names)
-        assert revision == "a2c01b4d6e90"
+        assert revision == "c3d06e5f7a21"
         assert "constituency_id" in user_columns
         assert [row.sequence_number for row in audit_rows] == [1, 2]
         assert audit_rows[0].previous_hash is None
@@ -177,3 +177,100 @@ def test_voter_lock_marker_upgrade_downgrade_roundtrip(monkeypatch):
         with engine.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
         engine.dispose()
+
+from contextlib import contextmanager  # noqa: E402
+
+
+@contextmanager
+def phase2b_schema(monkeypatch):
+    schema = f'phase2b_{uuid.uuid4().hex}'
+    engine = create_engine(make_url(POSTGRES_URL).set(drivername='postgresql+psycopg'))
+    with engine.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    try:
+        monkeypatch.setenv('DATABASE_URL', POSTGRES_URL)
+        monkeypatch.setenv('MIGRATION_DATABASE_URL', POSTGRES_URL)
+        monkeypatch.setenv('MIGRATION_TEST_SCHEMA', schema)
+        config = Config('alembic.ini')
+        command.upgrade(config, 'a2c01b4d6e90')
+        yield engine, schema, config
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        engine.dispose()
+
+
+def _phase2b_seed(engine, schema, null_election=False, second=False, canonical=False):
+    ids = {k: uuid.uuid4() for k in ('district', 'voter', 'candidate', 'booth', 'election', 'user', 'vote')}
+    with engine.begin() as conn:
+        conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+        conn.execute(text("INSERT INTO users (id, username, role, is_active) VALUES (:user, :username, :role, true)"),
+                     dict(ids, username='u-'+ids['user'].hex, role='Voter' if canonical else 'VOTER'))
+        conn.execute(text("INSERT INTO constituencies (id,name,region) VALUES (:district,:name,'Test')"), dict(ids, name=str(ids['district'])))
+        conn.execute(text("INSERT INTO voters (id,national_id,full_name,dob,constituency_id,status) VALUES (:voter,:nid,'Synthetic','1990-01-01',:district,'active')"), dict(ids,nid=str(ids['voter'])))
+        conn.execute(text("INSERT INTO candidates (id,national_id,full_name,party,constituency_id) VALUES (:candidate,:nid,'Synthetic','Test',:district)"), dict(ids,nid=str(ids['candidate'])))
+        conn.execute(text("INSERT INTO polling_booths (id,booth_code,location,capacity,constituency_id,status) VALUES (:booth,:code,'Test',100,:district,'OPEN')"), dict(ids,code=ids['booth'].hex[:16]))
+        conn.execute(text("INSERT INTO elections (id,name,status) VALUES (:election,:name,'OPEN')"), dict(ids,name=str(ids['election'])))
+        conn.execute(text("INSERT INTO voting_records (id,voter_id,candidate_id,booth_id,polling_booth_id,election_id,idempotency_key,status) VALUES (:vote,:voter,:candidate,:booth,:booth,:election,'migration-shared-key','COMMITTED')"), dict(ids,election=None if null_election else ids['election']))
+    return ids
+
+
+def test_phase2b_migration_roundtrip_and_storage_constraints(monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    with phase2b_schema(monkeypatch) as (engine, schema, config):
+        ids = _phase2b_seed(engine, schema)
+        command.upgrade(config, 'head')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text("SELECT role FROM users WHERE id=:user"), ids) == 'Voter'
+            columns = {c['name']: c for c in inspect(conn).get_columns('voting_records')}
+            assert not columns['election_id']['nullable'] and not columns['booth_id']['nullable']
+            assert conn.scalar(text("SELECT count(*) FROM voting_records")) == 1
+            names = {c['name'] for c in inspect(conn).get_unique_constraints('voting_records')}
+            assert 'uq_voting_records_voter_idempotency' in names and 'uq_voting_records_idempotency_key' not in names
+        for statement in (
+            'UPDATE voting_records SET election_id=NULL',
+            'UPDATE voting_records SET booth_id=NULL',
+            'UPDATE voting_records SET polling_booth_id=NULL',
+            "UPDATE voting_records SET status='UNKNOWN'",
+            "UPDATE voters SET status='UNKNOWN'",
+            "UPDATE users SET role='UNKNOWN'",
+            "UPDATE polling_booths SET status='UNKNOWN'",
+            "UPDATE elections SET status='UNKNOWN'",
+            'UPDATE polling_booths SET capacity=0',
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+                conn.execute(text(statement))
+        command.downgrade(config, 'a2c01b4d6e90')
+        command.upgrade(config, 'head')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 1
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'c3d06e5f7a21'
+
+
+def test_phase2b_invalid_legacy_data_blocks_upgrade(monkeypatch):
+    with phase2b_schema(monkeypatch) as (engine, schema, config):
+        _phase2b_seed(engine, schema, null_election=True)
+        with pytest.raises(RuntimeError, match='Invariant preflight failed'):
+            command.upgrade(config, 'head')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text('SELECT count(*) FROM voting_records WHERE election_id IS NULL')) == 1
+            assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 1
+
+
+def test_phase2b_downgrade_blocks_cross_voter_key_collisions(monkeypatch):
+    with phase2b_schema(monkeypatch) as (engine, schema, config):
+        _phase2b_seed(engine, schema)
+        command.upgrade(config, 'head')
+        _phase2b_seed(engine, schema, canonical=True)
+        command.downgrade(config, 'b2c05d4e6f10')
+        with pytest.raises(RuntimeError, match='Global retry-key downgrade blocked'):
+            command.downgrade(config, 'a2c01b4d6e90')
+        with engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
+            assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 2
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'b2c05d4e6f10'

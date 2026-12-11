@@ -672,3 +672,47 @@ async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessio
     assert sum(isinstance(result, MaxCandidatesReachedError) for result in outcomes) == 10
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(Candidate).where(Candidate.constituency_id == district)) == 20
+
+@pytest.mark.asyncio
+async def test_same_key_independent_between_voters(postgres_sessions):
+    factory, _, _ = postgres_sessions
+    first = await _make_dataset(factory, "Scoped first")
+    second = await _make_dataset(factory, "Scoped second", election_id=first["election"])
+    results = await asyncio.wait_for(asyncio.gather(
+        _submit(factory, first, "shared-opaque-key"),
+        _submit(factory, second, "shared-opaque-key"),
+    ), timeout=20)
+    assert len({r["transaction_id"] for r in results}) == 2
+    assert all(not r["replayed"] for r in results)
+    for ids, accepted in zip((first, second), results):
+        replay = await _submit(factory, ids, "shared-opaque-key")
+        assert replay["replayed"] and replay["transaction_id"] == accepted["transaction_id"]
+    async with factory() as session:
+        for model in (VotingRecord, BallotSelection, OutboxEvent):
+            assert await session.scalar(select(func.count()).select_from(model)) == 2
+
+
+@pytest.mark.asyncio
+async def test_lost_response_after_commit_replays_original(postgres_sessions):
+    factory, _, _ = postgres_sessions
+    ids = await _make_dataset(factory)
+    async with factory() as session:
+        original_commit = session.commit
+
+        async def committed_but_response_lost():
+            await original_commit()
+            raise ConnectionError("Synthetic lost response after commit")
+
+        session.commit = committed_but_response_lost
+        with pytest.raises(ConnectionError, match="Synthetic lost response"):
+            await _voting_service(session).submit_vote(
+                voter_id=ids["voter"], candidate_id=ids["candidate_a"], booth_id=ids["booth"],
+                election_id=ids["election"], idempotency_key="lost-response-key",
+            )
+    replay = await _submit(factory, ids, "lost-response-key")
+    assert replay["replayed"]
+    async with factory() as session:
+        record = (await session.execute(select(VotingRecord))).scalar_one()
+        assert replay["transaction_id"] == str(record.id)
+        for model in (VotingRecord, BallotSelection, OutboxEvent):
+            assert await session.scalar(select(func.count()).select_from(model)) == 1

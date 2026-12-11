@@ -6,7 +6,7 @@ from typing import Optional, List, Sequence
 from uuid import UUID
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from sqlalchemy.orm import joinedload
 
 from app.models.user import User
@@ -25,7 +25,7 @@ class UserRepository(BaseRepository[User]):
 
     async def get_by_role(self, role: str) -> Sequence[User]:
         """Retrieve all users matching a specific role."""
-        stmt = select(User).where(User.role == role)
+        stmt = select(User).where(func.upper(User.role) == role.upper())
         result = await self.session.execute(stmt)
         return result.scalars().all()
 

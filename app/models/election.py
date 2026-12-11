@@ -16,7 +16,10 @@ if TYPE_CHECKING:
 
 class Election(Base):
     __tablename__ = "elections"
-    __table_args__ = (CheckConstraint("ballot_lock_marker = 0", name="ck_elections_ballot_lock_marker"),)
+    __table_args__ = (
+        CheckConstraint("ballot_lock_marker = 0", name="ck_elections_ballot_lock_marker"),
+        CheckConstraint("status IN ('DRAFT','SCHEDULED','OPEN','CLOSED','CERTIFIED')", name="ck_election_status"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)

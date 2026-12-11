@@ -60,7 +60,7 @@ def test_activation_router(engine, *, expected_url, marker):
                 await connection.execute(
                     text(
                         "INSERT INTO users (id, username, hashed_password, role, is_active) "
-                        "VALUES (:id, :username, :password, 'VOTER', true)"
+                        "VALUES (:id, :username, :password, 'Voter', true)"
                     ),
                     {"id": account_id, "username": payload.username, "password": password_hash},
                 )

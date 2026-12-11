@@ -201,7 +201,7 @@ async def exercise_synthetic_workflow(
     async with admin_factory() as session:
         registered = await session.get(Voter, voter_id)
         account = await session.get(User, registered.user_id)
-        assert account is not None and account.username == username and account.role == "VOTER"
+        assert account is not None and account.username == username and account.role == "Voter"
         assert (
             await session.scalar(
                 select(func.count())

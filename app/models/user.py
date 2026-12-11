@@ -2,9 +2,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, func
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, CheckConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from app.database import Base
 
 if TYPE_CHECKING:
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('Admin','Election_Officer','Polling_Officer','Candidate','Voter')", name="ck_user_role"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     username: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
@@ -39,3 +40,12 @@ class User(Base):
         back_populates="actor",
     )
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship("RefreshToken", back_populates="user")
+
+    @validates("role")
+    def normalize_role(self, key, value):
+        # Preserve compatibility with existing upper/mixed-case ORM callers.
+        roles = {"ADMIN": "Admin", "ELECTION_OFFICER": "Election_Officer", "POLLING_OFFICER": "Polling_Officer",
+                 "CANDIDATE": "Candidate", "VOTER": "Voter"}
+        if not isinstance(value, str) or value.upper() not in roles:
+            raise ValueError("Unsupported user role")
+        return roles[value.upper()]

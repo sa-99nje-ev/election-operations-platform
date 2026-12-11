@@ -1,5 +1,6 @@
 """Back up the running election database and prove that the archive restores in isolation."""
 import hashlib
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -23,6 +24,9 @@ def sha256_file(path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--phase2b-preflight", action="store_true")
+    args = parser.parse_args()
     tag = uuid.uuid4().hex[:12]
     dest = ROOT.parent / "election-platform-backups" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + tag)
     dest.mkdir(parents=True, exist_ok=False)
@@ -64,6 +68,13 @@ def main():
         docker("exec", restore, "pg_restore", "--exit-on-error", "--create", "-U", user, "-d", "postgres", "/tmp/election.dump")
         def query(statement):
             return docker("exec", restore, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-At", "-U", user, "-d", database, "-c", statement)
+        if args.phase2b_preflight:
+            statement = (ROOT / "scripts/postgres/preflight_invariants.sql").read_text(encoding="utf-8")
+            for label, output in (("restored", query(statement)), ("source", docker("exec", source, "sh", "-c", sql, "sh", statement))):
+                results = {name: int(count) for name, count in (line.split("|") for line in output.splitlines())}
+                print(f"{label} invariant counts: {json.dumps(results, sort_keys=True)}", flush=True)
+                if len(results) != 9 or any(results.values()):
+                    raise RuntimeError(f"{label} invariant preflight failed. Preserve data; review counts.")
         restored_head = query("SELECT version_num FROM public.alembic_version")
         if restored_head != head:
             raise RuntimeError("Restored migration head differs from source")

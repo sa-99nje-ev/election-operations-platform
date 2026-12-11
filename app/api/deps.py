@@ -71,7 +71,7 @@ def require_permission(permission: str):
 
 def require_roles(allowed_roles: list[str]):
     async def role_checker(current_user: Annotated[User, Depends(get_current_user)]) -> User:
-        if current_user.role not in allowed_roles:
+        if current_user.role.upper() not in {role.upper() for role in allowed_roles}:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Operation not permitted for user role",

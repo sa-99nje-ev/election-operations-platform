@@ -20,9 +20,11 @@ class VotingRecordRepository(BaseRepository[VotingRecord]):
         result = await self.session.execute(stmt)
         return result.scalars().first() is not None
 
-    async def get_by_idempotency_key(self, idempotency_key: str) -> Optional[VotingRecord]:
+    async def get_by_idempotency_key(self, voter_id: UUID, idempotency_key: str) -> Optional[VotingRecord]:
         """Return the original vote record for a given idempotency key."""
-        stmt = select(VotingRecord).where(VotingRecord.idempotency_key == idempotency_key)
+        stmt = select(VotingRecord).where(
+            VotingRecord.voter_id == voter_id, VotingRecord.idempotency_key == idempotency_key
+        )
         result = await self.session.execute(stmt)
         return result.scalars().first()
 

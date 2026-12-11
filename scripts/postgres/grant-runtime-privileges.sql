@@ -10,7 +10,8 @@ GRANT SELECT ON users TO election_api_role;
 GRANT SELECT, INSERT ON identity_verifications TO election_api_role;
 GRANT SELECT, INSERT, UPDATE ON elections, constituencies, polling_booths, voters, candidates
     TO election_api_role;
-GRANT SELECT (id, candidate_id, election_id, booth_id, polling_booth_id, status, voted_at, timestamp)
+REVOKE SELECT (polling_booth_id) ON voting_records FROM election_api_role;
+GRANT SELECT (id, candidate_id, election_id, booth_id, status, voted_at, timestamp)
     ON voting_records TO election_api_role;
 GRANT SELECT, INSERT, UPDATE ON outbox_events TO election_api_role;
 GRANT INSERT, UPDATE ON audit_logs, audit_chain_state TO election_api_role;
@@ -40,7 +41,8 @@ GRANT SELECT (id, name, region) ON constituencies TO election_dashboard_role;
 GRANT SELECT (id, full_name, party, constituency_id) ON candidates TO election_dashboard_role;
 GRANT SELECT (id, booth_code, constituency_id) ON polling_booths TO election_dashboard_role;
 GRANT SELECT (id, name, status) ON elections TO election_dashboard_role;
-GRANT SELECT (id, candidate_id, polling_booth_id, booth_id, voted_at)
+REVOKE SELECT (polling_booth_id) ON voting_records FROM election_dashboard_role;
+GRANT SELECT (id, candidate_id, booth_id, voted_at)
     ON voting_records TO election_dashboard_role;
 GRANT SELECT (event_type, created_at) ON audit_logs TO election_dashboard_role;
 

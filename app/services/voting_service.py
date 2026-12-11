@@ -37,6 +37,7 @@ from app.utils.exceptions import (
     VoterNotEligibleError,
 )
 from app.core.tracing import inject_trace_context
+from app.core.integrity import vote_constraint
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ class VotingService:
         """Accept one synthetic ballot atomically; lock election, voter, then booth."""
         def replay(record):
             if (record.voter_id != voter_id or record.candidate_id != candidate_id
-                    or (record.booth_id or record.polling_booth_id) != booth_id
+                    or record.booth_id != booth_id
                     or record.election_id != election_id):
                 raise DuplicateVoteError("Retry conflicts with an existing ballot")
             return {
@@ -98,7 +99,7 @@ class VotingService:
                 raise VoterNotEligibleError("Voter not eligible")
             # Retry of an already accepted ballot remains valid after closure/suspension,
             # but only after checking current ownership under the voter lock.
-            existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+            existing = await self.voting_record_repo.get_by_idempotency_key(voter_id, idempotency_key)
             if existing:
                 result = replay(existing)
                 await self.session.commit()
@@ -115,7 +116,7 @@ class VotingService:
             booth = await self.booth_repo.get_by_id_for_update(booth_id)
             if not booth:
                 raise BoothNotFoundError("Polling booth not found")
-            existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+            existing = await self.voting_record_repo.get_by_idempotency_key(voter_id, idempotency_key)
             if existing:
                 result = replay(existing)
                 await self.session.commit()
@@ -146,8 +147,10 @@ class VotingService:
                                              event_type="vote.accepted", payload=json.dumps({"vote_id": str(record_id)}, sort_keys=True),
                                              trace_context=json.dumps(inject_trace_context(), sort_keys=True)))
                 await self.session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await self.session.rollback()
+            if vote_constraint(exc) not in {"uq_voting_records_voter_idempotency", "uq_voting_records_voter_election"}:
+                raise
             # Reacquire voter lock and validate ownership before resolving an insert race.
             try:
                 if self.session.get_bind().dialect.name == "postgresql":
@@ -155,7 +158,7 @@ class VotingService:
                 voter = await self.voter_repo.get_by_id_for_ballot(voter_id)
                 if voter is None or (actor_user_id is not None and voter.user_id != actor_user_id):
                     raise VoterNotEligibleError("Voter not eligible")
-                existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+                existing = await self.voting_record_repo.get_by_idempotency_key(voter_id, idempotency_key)
                 if existing:
                     result = replay(existing)
                     await self.session.commit()
