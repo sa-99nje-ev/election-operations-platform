@@ -8,6 +8,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.database import Base
+from app.core.redis_security import JOB_PREFIX
 from app.models.outbox_event import OutboxEvent
 from app.services.outbox_processor_service import OutboxProcessorService
 from app.workers.voting_worker import WorkerSettings
@@ -53,7 +54,7 @@ async def test_dispatches_redacted_event_with_attempt_scoped_job_id(outbox_proce
     name, args, kwargs = arq_pool.jobs[0]
     assert name == "process_outbox_event"
     assert args == (str(event.id), 1)
-    assert kwargs["_job_id"] == f"outbox-{event.id}-1"
+    assert kwargs["_job_id"] == f"{JOB_PREFIX}-{event.id}-1"
     assert kwargs["trace_context"]["traceparent"].startswith("00-")
 
     reloaded = await session.get(OutboxEvent, event.id)
@@ -151,7 +152,7 @@ async def test_expired_processing_lease_is_reclaimed(outbox_processor_session):
     assert reloaded.status == "PROCESSING"
     assert reloaded.attempts == 3
     assert len(arq_pool.jobs) == 1
-    assert arq_pool.jobs[0][1]["_job_id"] == f"outbox-{event.id}-3"
+    assert arq_pool.jobs[0][1]["_job_id"] == f"{JOB_PREFIX}-{event.id}-3"
 
 
 @pytest.mark.asyncio

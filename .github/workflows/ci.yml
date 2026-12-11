@@ -107,6 +107,8 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           REDIS_HOST: localhost
           REDIS_PORT: 6379
+          REDIS_DISPATCHER_PASSWORD: ""
+          REDIS_WORKER_PASSWORD: ""
           SECRET_KEY: ci-only-secret-key
           JWT_SECRET_KEY: ci-only-jwt-signing-key
         run: |
@@ -167,6 +169,9 @@ jobs:
           SECRET_KEY: ci-only-secret-key
           JWT_SECRET_KEY: ci-only-jwt-signing-key
         run: |
+          export REDIS_DISPATCHER_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export REDIS_WORKER_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export REDIS_HEALTHCHECK_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           docker compose config -q
 
   security-scan:

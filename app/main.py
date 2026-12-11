@@ -1,14 +1,12 @@
 import asyncio
 import logging
-import os
 from contextlib import asynccontextmanager
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.config.settings import settings
+from app.core.redis_connection import create_eop_pool
 from app.core.tracing import configure_tracing
 from app.database import AsyncSessionLocal, ballot_engine, engine
 from app.routers import (
@@ -34,10 +32,8 @@ async def _outbox_drain_loop(app: FastAPI) -> None:
         try:
             redis_pool = getattr(app.state, "redis_pool", None)
             if redis_pool is None:
-                redis_host = os.getenv("REDIS_HOST", settings.REDIS_HOST)
-                redis_port = int(os.getenv("REDIS_PORT", settings.REDIS_PORT))
                 try:
-                    redis_pool = await create_pool(RedisSettings(host=redis_host, port=redis_port))
+                    redis_pool = await create_eop_pool()
                     app.state.redis_pool = redis_pool
                 except Exception:
                     logger.warning("Redis unavailable; outbox events remain pending", exc_info=True)
@@ -51,13 +47,10 @@ async def _outbox_drain_loop(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    redis_host = os.getenv("REDIS_HOST", settings.REDIS_HOST)
-    redis_port = int(os.getenv("REDIS_PORT", settings.REDIS_PORT))
-
     app.state.redis_pool = None
     app.state.outbox_task = None
     try:
-        app.state.redis_pool = await create_pool(RedisSettings(host=redis_host, port=redis_port))
+        app.state.redis_pool = await create_eop_pool()
     except Exception:
         logger.warning("Redis unavailable at startup; outbox events will remain durable", exc_info=True)
         app.state.redis_pool = None

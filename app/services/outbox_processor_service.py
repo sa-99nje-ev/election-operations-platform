@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.repositories.outbox_event_repository import OutboxEventRepository
 from app.core.tracing import extract_trace_context
+from app.core.redis_security import JOB_PREFIX
 from app.models.outbox_event import OutboxEvent
 from app.models.voting_record import VotingRecord
 from app.models.user import User
@@ -96,7 +97,7 @@ class OutboxProcessorService:
                         str(event.id),
                         event.attempts,
                         trace_context=carrier,
-                        _job_id=f"outbox-{event.id}-{event.attempts}",
+                        _job_id=f"{JOB_PREFIX}-{event.id}-{event.attempts}",
                     )
                 except Exception as exc:
                     await self.outbox_repo.mark_retry(event.id, repr(exc))

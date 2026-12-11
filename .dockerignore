@@ -33,3 +33,6 @@ schema_inspection
 coverage.json
 
 compose.debug.yaml
+.redis/
+.eop-verification/
+install_eop_sec01.py

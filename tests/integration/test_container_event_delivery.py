@@ -9,8 +9,6 @@ from datetime import date
 
 import docker
 import pytest
-from arq import create_pool
-from arq.connections import RedisSettings
 from arq.worker import Worker
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
@@ -28,6 +26,9 @@ from app.services.identity_verification_service import attest_in_person
 from app.services.outbox_processor_service import OutboxProcessorService
 from app.workers import voting_worker
 from tests.synthetic_workflow import exercise_synthetic_workflow
+from tests.redis_fixture import authenticated_pools
+from app.core.redis_security import QUEUE_NAME
+from app.workers.serialization import deserialize_job, serialize_job
 
 
 @pytest.mark.asyncio
@@ -100,8 +101,8 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
         monkeypatch.setattr(
             voting_worker, "AsyncSessionLocal", async_sessionmaker(worker_engine, expire_on_commit=False)
         )
-        settings = RedisSettings(host=redis.get_container_host_ip(), port=int(redis.get_exposed_port(6379)))
         pool = None
+        worker_pool = None
         worker = None
         try:
             async with admin_factory() as session:
@@ -146,13 +147,18 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
                 session.add(event)
                 await session.commit()
                 event_id = event.id
-            pool = await create_pool(settings)
+            pool, worker_pool = await authenticated_pools(
+                redis.get_container_host_ip(), int(redis.get_exposed_port(6379))
+            )
             async with api_factory() as session:
                 dispatched = await OutboxProcessorService(session, arq_pool=pool).drain_pending()
                 assert dispatched == 1
             worker = Worker(
                 functions=voting_worker.WorkerSettings.functions,
-                redis_pool=pool,
+                redis_pool=worker_pool,
+                queue_name=QUEUE_NAME,
+                job_serializer=serialize_job,
+                job_deserializer=deserialize_job,
                 burst=True,
                 handle_signals=False,
                 poll_delay=0.1,
@@ -172,6 +178,7 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
                 api_factory=api_factory,
                 ballot_engine=ballot_engine,
                 pool=pool,
+                worker_pool=worker_pool,
                 district_id=district.id,
                 officer=officer,
                 monkeypatch=monkeypatch,
@@ -181,11 +188,13 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
             if worker is not None and sys.platform == "win32":
                 # ARQ 0.28 close() references SIGUSR1, which Windows does not provide.
                 await asyncio.gather(*worker.tasks.values())
-                await pool.delete(worker.health_check_key)
-                await pool.aclose()
+                await worker_pool.delete(worker.health_check_key)
+                await worker_pool.aclose()
             elif worker is not None:
                 await worker.close()
-            elif pool is not None:
+            elif worker_pool is not None:
+                await worker_pool.aclose()
+            if pool is not None:
                 await pool.aclose()
             await admin_engine.dispose()
             await api_engine.dispose()

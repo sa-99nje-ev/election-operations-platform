@@ -27,7 +27,7 @@ def check_junit(path):
     report = {"tests": len(cases), "skipped": sum(c.find("skipped") is not None for c in cases),
               "failed": sum(c.find("failure") is not None or c.find("error") is not None for c in cases)}
     print(json.dumps(report), flush=True)
-    if report["tests"] < 83 or report["skipped"] or report["failed"]:
+    if report["tests"] < 97 or report["skipped"] or report["failed"]:
         raise RuntimeError("Mandatory regression gate failed")
     return report
 
@@ -55,7 +55,8 @@ def main():
     env = os.environ.copy()
     env.update(EOP_TEST_DB=database, EOP_TEST_ADMIN=admin, EOP_TEST_PASSWORD=password,
                ENVIRONMENT="testing", JWT_SECRET_KEY=secrets.token_urlsafe(32),
-               REDIS_HOST="127.0.0.1", REDIS_PORT="26379", REDIS_URL="redis://127.0.0.1:26379/0")
+               REDIS_HOST="127.0.0.1", REDIS_PORT="26379", REDIS_URL="redis://127.0.0.1:26379/0",
+               REDIS_DISPATCHER_PASSWORD="", REDIS_WORKER_PASSWORD="")
     env[TOKEN_VAR] = secrets.token_hex(32)
     for name in ("MIGRATION_TEST_SCHEMA", "MIGRATION_DATABASE_URL"):
         env.pop(name, None)

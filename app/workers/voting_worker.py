@@ -1,8 +1,9 @@
 import logging
 import os
-from uuid import UUID
 
-from arq.connections import RedisSettings
+from app.core.redis_connection import redis_settings_for
+from app.core.redis_security import QUEUE_NAME
+from app.workers.serialization import OutboxJob, deserialize_job, serialize_job
 from opentelemetry import trace
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -24,17 +25,13 @@ async def process_outbox_event(
     trace_context: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Idempotently acknowledge a durable outbox event delivered by ARQ."""
-    parent_context = extract_trace_context(trace_context)
+    job = OutboxJob(event_id=event_id, claim_attempt=claim_attempt, trace_context=trace_context)
+    parent_context = extract_trace_context(job.trace_context)
     with trace.get_tracer(__name__).start_as_current_span("outbox.consume", context=parent_context) as span:
-        try:
-            parsed_event_id = UUID(event_id)
-        except ValueError as exc:
-            raise ValueError("Invalid outbox event ID") from exc
-
         async with AsyncSessionLocal() as session:
             try:
                 repository = OutboxEventRepository(session)
-                status = await repository.acknowledge_claim(parsed_event_id, claim_attempt)
+                status = await repository.acknowledge_claim(job.event_id, job.claim_attempt)
                 await session.commit()
             except SQLAlchemyError:
                 await session.rollback()
@@ -52,7 +49,7 @@ class WorkerSettings:
     on_startup = startup
     max_tries = 5
     job_timeout = 300
-    redis_settings = RedisSettings(
-        host=os.getenv("REDIS_HOST", "localhost"),
-        port=int(os.getenv("REDIS_PORT", "6379")),
-    )
+    redis_settings = redis_settings_for("worker")
+    queue_name = QUEUE_NAME
+    job_serializer = serialize_job
+    job_deserializer = deserialize_job

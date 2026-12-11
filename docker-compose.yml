@@ -32,10 +32,16 @@
   redis:
     image: redis:7-alpine
     container_name: election_redis
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--aclfile", "/etc/redis/eop-users.acl", "--appendonly", "yes"]
+    environment:
+      REDIS_HEALTHCHECK_PASSWORD: ${REDIS_HEALTHCHECK_PASSWORD:?Initialize Redis ACL credentials}
+    volumes:
+      - ./.redis/users.acl:/etc/redis/eop-users.acl:ro
+      - redis_data:/data
+    networks:
+      - queue
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_HEALTHCHECK_PASSWORD}\" redis-cli --user eop_health ping | grep -qx PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -51,14 +57,18 @@
       BALLOT_DATABASE_URL: postgresql+asyncpg://${ELECTION_BALLOT_DB_USER}:${ELECTION_BALLOT_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      REDIS_DISPATCHER_PASSWORD: ${REDIS_DISPATCHER_PASSWORD:?Initialize Redis ACL credentials}
       SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
       ENVIRONMENT: production
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-election-api}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       OTEL_TRACE_RATIO: ${OTEL_TRACE_RATIO:-0.1}
+    networks:
+      - default
+      - queue
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -77,10 +87,14 @@
       dockerfile: Dockerfile
     container_name: election_worker
     command: arq app.workers.voting_worker.WorkerSettings
+    networks:
+      - default
+      - queue
     environment:
       DATABASE_URL: postgresql+asyncpg://${ELECTION_WORKER_DB_USER}:${ELECTION_WORKER_DB_PASSWORD}@postgres:5432/election_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      REDIS_WORKER_PASSWORD: ${REDIS_WORKER_PASSWORD:?Initialize Redis ACL credentials}
       SECRET_KEY: ${SECRET_KEY:-replace-me-in-production}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-me-in-production}
       ENVIRONMENT: production
@@ -137,7 +151,7 @@
       DASHBOARD_PORT: 8050
       ENVIRONMENT: production
     ports:
-      - "8050:8050"
+      - "127.0.0.1:8050:8050"
     depends_on:
       postgres:
         condition: service_healthy
@@ -150,3 +164,8 @@
 
 volumes:
   postgres_data:
+  redis_data:
+
+networks:
+  queue:
+    internal: true

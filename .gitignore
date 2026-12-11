@@ -34,3 +34,5 @@ compose.debug.yaml
 .eop-verification/
 pytest-results.xml
 install_eop_phase0.py
+install_eop_sec01.py
+.redis/

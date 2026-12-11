@@ -1,4 +1,4 @@
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     REDIS_HOST: str = Field(default="localhost")
     REDIS_PORT: int = Field(default=6379)
+    REDIS_DISPATCHER_PASSWORD: SecretStr | None = None
+    REDIS_WORKER_PASSWORD: SecretStr | None = None
 
     model_config = ConfigDict(env_file=".env", extra="ignore")
 

@@ -28,11 +28,13 @@ from app.models.voting_record import VotingRecord
 from app.routers import auth, vote, voters
 from app.services.outbox_processor_service import OutboxProcessorService
 from app.workers import voting_worker
+from app.core.redis_security import QUEUE_NAME
+from app.workers.serialization import deserialize_job, serialize_job
 from tests.synthetic_activation import test_activation_router as build_synthetic_router
 
 
 async def exercise_synthetic_workflow(
-    *, admin_engine, admin_url, api_factory, ballot_engine, pool, district_id, officer, monkeypatch, caplog
+    *, admin_engine, admin_url, api_factory, ballot_engine, pool, worker_pool, district_id, officer, monkeypatch, caplog
 ):
     assert admin_engine.url == admin_url
     assert not any(getattr(route, "path", "") == "/_synthetic/activate" for route in production_app.routes)
@@ -184,7 +186,10 @@ async def exercise_synthetic_workflow(
         assert await OutboxProcessorService(session, arq_pool=pool).drain_pending() == 1
     worker = Worker(
         functions=voting_worker.WorkerSettings.functions,
-        redis_pool=pool,
+        redis_pool=worker_pool,
+        queue_name=QUEUE_NAME,
+        job_serializer=serialize_job,
+        job_deserializer=deserialize_job,
         burst=True,
         handle_signals=False,
         poll_delay=0.1,
