@@ -20,7 +20,7 @@ GRANT SELECT ON audit_logs, audit_chain_state, audit_checkpoints TO election_aud
 
 GRANT SELECT ON elections, constituencies, polling_booths, voters, candidates
     TO election_ballot_role;
-GRANT UPDATE (ballot_lock_marker) ON elections, polling_booths TO election_ballot_role;
+GRANT UPDATE (ballot_lock_marker) ON elections, polling_booths, voters TO election_ballot_role;
 GRANT SELECT, INSERT ON voting_records TO election_ballot_role;
 GRANT INSERT ON outbox_events TO election_ballot_role;
 GRANT SELECT (id, created_at) ON outbox_events TO election_ballot_role;

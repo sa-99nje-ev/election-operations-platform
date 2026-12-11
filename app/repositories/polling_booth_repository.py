@@ -32,7 +32,7 @@ class PollingBoothRepository(BaseRepository[PollingBooth]):
         super().__init__(PollingBooth, session)
 
     async def get_by_id_for_update(self, booth_id: uuid.UUID) -> Optional[PollingBooth]:
-        statement = select(PollingBooth).where(PollingBooth.id == booth_id).with_for_update()
+        statement = select(PollingBooth).where(PollingBooth.id == booth_id).with_for_update().execution_options(populate_existing=True)
         result = await self.session.execute(statement)
         return result.scalars().first()
 

@@ -13,12 +13,12 @@ class ElectionRepository(BaseRepository[Election]):
         super().__init__(Election, session)
 
     async def get_by_id_for_update(self, election_id: UUID) -> Optional[Election]:
-        statement = select(Election).where(Election.id == election_id).with_for_update()
+        statement = select(Election).where(Election.id == election_id).with_for_update().execution_options(populate_existing=True)
         result = await self.session.execute(statement)
         return result.scalars().first()
 
     async def get_by_id_for_voting(self, election_id: UUID) -> Optional[Election]:
-        statement = select(Election).where(Election.id == election_id).with_for_update(read=True)
+        statement = select(Election).where(Election.id == election_id).with_for_update(read=True).execution_options(populate_existing=True)
         result = await self.session.execute(statement)
         return result.scalars().first()
 

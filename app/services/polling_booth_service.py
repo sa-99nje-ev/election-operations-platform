@@ -22,6 +22,7 @@ from app.utils.exceptions import (
     BoothAlreadyClosedError,
     BoothCapacityExceededError,
     DatabaseError,
+    ValidationError,
 )
 
 
@@ -42,7 +43,7 @@ class PollingBoothService:
         """Serialize booth status changes against vote acceptance transactions."""
         authorize_role(actor, "booth.manage")
         if status not in {BoothStatus.OPEN.value, BoothStatus.CLOSED.value}:
-            raise ValueError(f"Unsupported polling booth status: {status}")
+            raise ValidationError("Unsupported polling booth status")
         booth = await self.booth_repo.get_by_id_for_update(booth_id)
         if not booth:
             raise BoothNotFoundError(f"Booth '{booth_id}' not found")

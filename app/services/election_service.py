@@ -9,7 +9,7 @@ from app.models.user import User
 from app.repositories.election_repository import ElectionRepository
 from app.utils.authorization import authorize_action
 from app.utils.enums import ElectionStatus
-from app.utils.exceptions import ElectionNotActiveError, ValidationError
+from app.utils.exceptions import ElectionNotActiveError, ElectionNotFoundError, InvalidTransitionError, ValidationError
 
 
 class ElectionService:
@@ -38,7 +38,7 @@ class ElectionService:
         if not name or not name.strip():
             raise ValidationError("Election name is required")
         if status != ElectionStatus.DRAFT.value:
-            raise ValidationError("New elections must start in DRAFT status")
+            raise InvalidTransitionError("New elections must start in DRAFT status")
         election = Election(name=name.strip(), description=description, status=status)
         await self.election_repo.create(election)
         await self.session.commit()
@@ -51,13 +51,13 @@ class ElectionService:
         authorize_action(actor, "election.manage")
         election = await self.election_repo.get_by_id_for_update(election_id)
         if not election:
-            raise ValidationError(f"Election '{election_id}' not found")
+            raise ElectionNotFoundError("Election not found")
         if new_status not in {item.value for item in ElectionStatus}:
             raise ValidationError(f"Unsupported election status: {new_status}")
 
         allowed = self._allowed_transitions().get(election.status, set())
         if new_status not in allowed:
-            raise ValidationError(f"Election status transition from {election.status} to {new_status} is not allowed")
+            raise InvalidTransitionError("Election status transition is not allowed")
 
         election.status = new_status
 
@@ -76,7 +76,7 @@ class ElectionService:
     async def require_open_election(self, election_id: UUID) -> Election:
         election = await self.election_repo.get_by_id(election_id)
         if not election:
-            raise ValidationError(f"Election '{election_id}' not found")
+            raise ElectionNotFoundError("Election not found")
         if election.status != ElectionStatus.OPEN.value:
             raise ElectionNotActiveError(f"Election '{election.name}' is not open for voting")
         return election

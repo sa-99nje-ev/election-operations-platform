@@ -570,3 +570,105 @@ async def test_audit_appends_serialize_and_deleted_entries_are_detected(postgres
             assert repository.verify_chain()["error"] == "checkpoint_mismatch"
     finally:
         sync_engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('vote_first', [True, False], ids=['vote-lock-first', 'suspension-lock-first'])
+async def test_voter_suspension_serializes_with_ballot(postgres_sessions, monkeypatch, vote_first):
+    from app.services.voter_service import VoterService
+    from app.utils.exceptions import VoterNotEligibleError
+
+    factory, _, _ = postgres_sessions
+    ids = await _make_dataset(factory)
+    first_locked = asyncio.Event()
+    second_entered = asyncio.Event()
+    release = asyncio.Event()
+    original_ballot = VoterRepository.get_by_id_for_ballot
+    original_update = VoterRepository.get_by_id_for_update
+
+    async def ballot(repository, voter_id):
+        if not vote_first:
+            second_entered.set()
+        voter = await original_ballot(repository, voter_id)
+        if vote_first:
+            first_locked.set()
+            await release.wait()
+        return voter
+
+    async def update(repository, voter_id):
+        if vote_first:
+            second_entered.set()
+        voter = await original_update(repository, voter_id)
+        if not vote_first:
+            first_locked.set()
+            await release.wait()
+        return voter
+
+    monkeypatch.setattr(VoterRepository, 'get_by_id_for_ballot', ballot)
+    monkeypatch.setattr(VoterRepository, 'get_by_id_for_update', update)
+
+    async def suspend():
+        async with factory() as session:
+            actor = await session.get(User, ids['user'])
+            service = VoterService(session, VoterRepository(session), ConstituencyRepository(session))
+            return (await service.update_voter_status(ids['voter'], 'suspended', actor)).status
+
+    async def vote():
+        return await _submit(factory, ids, 'suspension-race-key')
+
+    tasks = []
+    try:
+        first = asyncio.create_task(vote() if vote_first else suspend())
+        tasks.append(first)
+        await asyncio.wait_for(first_locked.wait(), timeout=5)
+        second = asyncio.create_task(suspend() if vote_first else vote())
+        tasks.append(second)
+        await asyncio.wait_for(second_entered.wait(), timeout=5)
+        await asyncio.sleep(0.3)
+        assert not second.done(), 'Competing transaction bypassed the voter row lock'
+        release.set()
+        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10)
+        if vote_first:
+            assert isinstance(results[0], dict) and results[0]['status'] == 'COMMITTED'
+            assert results[1] == 'suspended'
+        else:
+            assert results[0] == 'suspended'
+            assert isinstance(results[1], VoterNotEligibleError)
+    finally:
+        release.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    async with factory() as session:
+        assert (await session.get(Voter, ids['voter'])).status == 'suspended'
+        for model in (VotingRecord, BallotSelection, OutboxEvent):
+            assert await session.scalar(select(func.count()).select_from(model)) == int(vote_first)
+
+
+@pytest.mark.asyncio
+async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessions):
+    from types import SimpleNamespace
+
+    from app.schemas.domain import CandidateCreate
+    from app.services.candidate_service import CandidateService
+    from app.utils.exceptions import MaxCandidatesReachedError
+
+    factory, _, _ = postgres_sessions
+    district = uuid.uuid4()
+    async with factory() as session:
+        session.add(Constituency(id=district, name='Candidate limit fixture', region='Synthetic'))
+        await session.commit()
+
+    async def register(index):
+        async with factory() as session:
+            service = CandidateService(session, CandidateRepository(session), ConstituencyRepository(session))
+            payload = CandidateCreate(national_id=f'SYN-{index:03d}', full_name=f'Synthetic {index}',
+                                      party='Synthetic', constituency_id=district)
+            return await service.register_candidate(payload, actor=SimpleNamespace(role='ADMIN'))
+
+    outcomes = await asyncio.wait_for(asyncio.gather(*(register(i) for i in range(30)), return_exceptions=True), timeout=45)
+    assert sum(isinstance(result, Candidate) for result in outcomes) == 20
+    assert sum(isinstance(result, MaxCandidatesReachedError) for result in outcomes) == 10
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Candidate).where(Candidate.constituency_id == district)) == 20

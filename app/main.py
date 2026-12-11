@@ -2,8 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.core.http_security import HttpSecurityMiddleware
 
@@ -24,7 +23,7 @@ from app.routers import (
     vote,
 )
 from app.services.outbox_processor_service import OutboxProcessorService
-from app.utils.exceptions import AuthorizationError
+from app.core.error_handlers import register_error_handlers
 
 settings = require_api_settings()
 logger = logging.getLogger(__name__)
@@ -86,9 +85,7 @@ app.add_middleware(HttpSecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
 
 
-@app.exception_handler(AuthorizationError)
-async def authorization_error_handler(request: Request, exc: AuthorizationError):
-    return JSONResponse(status_code=403, content={"detail": exc.message})
+register_error_handlers(app)
 
 
 configure_tracing(app, engine=engine)

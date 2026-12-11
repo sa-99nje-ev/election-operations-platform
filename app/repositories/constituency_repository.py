@@ -7,7 +7,7 @@ database operations for Constituency entities.
 
 from typing import Optional, List
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 import uuid
 
 from app.models.constituency import Constituency
@@ -305,3 +305,9 @@ class ConstituencyRepository(BaseRepository[Constituency]):
             result.append(stats)
 
         return result
+
+
+    async def get_for_update(self, constituency_id: uuid.UUID) -> Optional[Constituency]:
+        stmt = (select(Constituency).where(Constituency.id == constituency_id)
+                .with_for_update().execution_options(populate_existing=True))
+        return (await self.session.execute(stmt)).scalars().first()

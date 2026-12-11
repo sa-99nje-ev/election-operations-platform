@@ -50,7 +50,7 @@ class CandidateService:
                 {"national_id": payload.national_id},
             )
 
-        constituency = await self.constituency_repo.get_by_id(constituency_id)
+        constituency = await self.constituency_repo.get_for_update(constituency_id)
         if not constituency:
             raise ConstituencyNotFoundError(
                 f"Constituency '{constituency_id}' not found", {"constituency_id": str(constituency_id)}

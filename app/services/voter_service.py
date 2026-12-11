@@ -22,9 +22,23 @@ from app.utils.exceptions import (
     ConstituencyNotFoundError,
     DatabaseError,
     ValidationError,
+    InvalidTransitionError,
     InvalidNationalIdError,
     InvalidDateError,
 )
+
+
+VOTER_TRANSITIONS = {
+    "active": frozenset({"suspended", "inactive"}),
+    "suspended": frozenset({"active", "inactive"}),
+    "inactive": frozenset(),
+    "pending_activation": frozenset(),
+}
+
+
+def validate_voter_transition(current: str, requested: str) -> None:
+    if requested not in VOTER_TRANSITIONS.get(current, frozenset()):
+        raise InvalidTransitionError("Voter status transition is not allowed")
 
 
 class VoterService:
@@ -64,19 +78,20 @@ class VoterService:
             full_name=payload.full_name,
             dob=payload.dob,
             constituency_id=constituency_id,
-            status=payload.status,
+            status=VoterStatus.ACTIVE.value,
         )
         self.session.add(voter)
         await self.session.commit()
         return voter
 
     async def update_voter_status(self, voter_id: uuid.UUID, new_status: str, actor: User) -> Voter:
-        voter = await self.voter_repo.get_by_id(voter_id)
+        voter = await self.voter_repo.get_by_id_for_update(voter_id)
         if voter is None:
             raise VoterNotFoundError(f"Voter '{voter_id}' not found")
         authorize_action(actor, "voter.status", voter.constituency_id)
         if new_status not in {item.value for item in VoterStatus}:
             raise ValidationError(f"Invalid status: {new_status}")
+        validate_voter_transition(voter.status, new_status)
         voter.status = new_status
         await self.session.commit()
         return voter
@@ -122,7 +137,7 @@ class VoterService:
         actor: User,
     ) -> Voter:
         """Update voter details."""
-        voter = await self.voter_repo.get_by_id(voter_id)
+        voter = await self.voter_repo.get_by_id_for_update(voter_id)
         if not voter:
             raise VoterNotFoundError(f"Voter '{voter_id}' not found")
         if set(updates).issubset({"status"}):
@@ -139,11 +154,13 @@ class VoterService:
             constituency = await self.constituency_repo.get_by_id(updates["constituency_id"])
             if not constituency:
                 raise ConstituencyNotFoundError(f"Constituency '{updates['constituency_id']}' not found")
+            authorize_action(actor, "voter.register", updates["constituency_id"])
             voter.constituency_id = updates["constituency_id"]
 
         if "status" in updates:
             if updates["status"] not in [s.value for s in VoterStatus]:
                 raise ValidationError(f"Invalid status: {updates['status']}")
+            validate_voter_transition(voter.status, updates["status"])
             voter.status = updates["status"]
 
         await self.session.commit()

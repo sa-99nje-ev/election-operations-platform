@@ -5,11 +5,11 @@ Voting Service - validates business rules and persists accepted ballots atomical
 import hashlib
 import json
 import logging
-import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from opentelemetry import trace
@@ -33,8 +33,8 @@ from app.utils.exceptions import (
     DuplicateVoteError,
     ElectionNotActiveError,
     InvalidConstituencyError,
-    ValidationError,
-    VoterNotFoundError,
+    ElectionNotFoundError,
+    VoterNotEligibleError,
 )
 from app.core.tracing import inject_trace_context
 
@@ -73,196 +73,105 @@ class VotingService:
         idempotency_key: str,
         ip_address: Optional[str] = None,
         trace_id: Optional[str] = None,
+        actor_user_id: uuid.UUID | None = None,
     ) -> Dict[str, Any]:
-        """Persist a ballot atomically and ensure idempotent replays return the original result."""
-        existing_record = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
-        if existing_record:
-            if (
-                existing_record.voter_id == voter_id
-                and existing_record.candidate_id == candidate_id
-                and (existing_record.booth_id or existing_record.polling_booth_id) == booth_id
-                and existing_record.election_id == election_id
-            ):
-                return {
-                    "status": "COMMITTED",
-                    "request_id": str(existing_record.request_id or existing_record.id),
-                    "transaction_id": str(existing_record.id),
-                    "idempotency_key": existing_record.idempotency_key,
-                    "election_id": str(existing_record.election_id),
-                    "replayed": True,
-                }
-            raise DuplicateVoteError(
-                f"Idempotency key '{idempotency_key}' was already used with a different ballot payload"
-            )
-
-        election = await self.election_repo.get_by_id_for_voting(election_id)
-        if not election:
-            raise ValidationError(f"Election '{election_id}' not found")
-
-        # Recheck after acquiring the election's shared lock to observe any retry
-        # that committed between the initial lookup and this transaction.
-        existing_record = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
-        if existing_record:
-            if (
-                existing_record.voter_id == voter_id
-                and existing_record.candidate_id == candidate_id
-                and (existing_record.booth_id or existing_record.polling_booth_id) == booth_id
-                and existing_record.election_id == election_id
-            ):
-                return {
-                    "status": "COMMITTED",
-                    "request_id": str(existing_record.request_id or existing_record.id),
-                    "transaction_id": str(existing_record.id),
-                    "idempotency_key": existing_record.idempotency_key,
-                    "election_id": str(existing_record.election_id),
-                    "replayed": True,
-                }
-            raise DuplicateVoteError(
-                f"Idempotency key '{idempotency_key}' was already used with a different ballot payload"
-            )
-
-        if election.status != ElectionStatus.OPEN.value:
-            raise ElectionNotActiveError(f"Election '{election.name}' is not open for voting")
-
-        voter = await self.voter_repo.get_by_id(voter_id)
-        if not voter or voter.status != VoterStatus.ACTIVE.value:
-            raise VoterNotFoundError(f"Voter '{voter_id}' is not active or registered")
-
-        candidate = await self.candidate_repo.get_by_id(candidate_id)
-        if not candidate:
-            raise CandidateNotFoundError(f"Candidate '{candidate_id}' not found")
-        if voter.constituency_id != candidate.constituency_id:
-            raise CandidateNotInConstituencyError("Candidate is not in voter's constituency")
-
-        booth = await self.booth_repo.get_by_id_for_update(booth_id)
-
-        if not booth:
-            raise BoothNotFoundError(f"Booth '{booth_id}' not found")
-
-        if booth.status != BoothStatus.OPEN.value:
-            raise BoothClosedError(f"Polling booth '{booth_id}' is closed")
-
-        if booth.constituency_id != voter.constituency_id:
-            raise InvalidConstituencyError("Booth is not in voter's constituency")
-
-        # The exclusive booth lock serializes requests for this booth.
-        # Recheck after acquiring it to observe committed concurrent votes.
-        existing_record = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
-
-        if existing_record:
-            same_payload = (
-                existing_record.voter_id == voter_id
-                and existing_record.candidate_id == candidate_id
-                and (existing_record.booth_id or existing_record.polling_booth_id) == booth_id
-                and existing_record.election_id == election_id
-            )
-
-            if same_payload:
-                return {
-                    "status": "COMMITTED",
-                    "request_id": str(existing_record.request_id or existing_record.id),
-                    "transaction_id": str(existing_record.id),
-                    "idempotency_key": existing_record.idempotency_key,
-                    "election_id": str(existing_record.election_id),
-                    "replayed": True,
-                }
-
-            raise DuplicateVoteError(
-                f"Idempotency key '{idempotency_key}' was already used with a different ballot payload"
-            )
-
-        if await self.voting_record_repo.get_by_voter_and_election(voter_id, election_id):
-            raise DuplicateVoteError(f"Voter '{voter_id}' has already voted in election '{election_id}'")
-
-        request_id = uuid.uuid4()
-
-        record = VotingRecord(
-            request_id=request_id,
-            election_id=election_id,
-            voter_id=voter_id,
-            candidate_id=candidate_id,
-            booth_id=booth_id,
-            polling_booth_id=booth_id,
-            idempotency_key=idempotency_key,
-            status="COMMITTED",
-            transaction_id=str(uuid.uuid4()),
-            timestamp=datetime.now(timezone.utc),
-        )
-
-        selection_hash = hashlib.sha256(
-            f"{election_id}:{voter_id}:{candidate_id}:{booth_id}:{idempotency_key}".encode("utf-8")
-        ).hexdigest()
-        ballot_selection = BallotSelection(
-            voting_record_id=record.id,
-            candidate_id=candidate_id,
-            booth_id=booth_id,
-            selection_hash=selection_hash,
-        )
+        """Accept one synthetic ballot atomically; lock election, voter, then booth."""
+        def replay(record):
+            if (record.voter_id != voter_id or record.candidate_id != candidate_id
+                    or (record.booth_id or record.polling_booth_id) != booth_id
+                    or record.election_id != election_id):
+                raise DuplicateVoteError("Retry conflicts with an existing ballot")
+            return {
+                "status": "COMMITTED", "request_id": str(record.request_id or record.id),
+                "transaction_id": str(record.id), "idempotency_key": record.idempotency_key,
+                "election_id": str(record.election_id), "replayed": True,
+            }
 
         try:
+            if self.session.get_bind().dialect.name == "postgresql":
+                await self.session.execute(text("SET LOCAL lock_timeout = '2s'"))
+            election = await self.election_repo.get_by_id_for_voting(election_id)
+            if election is None:
+                raise ElectionNotFoundError("Election not found")
+            voter = await self.voter_repo.get_by_id_for_ballot(voter_id)
+            if voter is None or (actor_user_id is not None and voter.user_id != actor_user_id):
+                raise VoterNotEligibleError("Voter not eligible")
+            # Retry of an already accepted ballot remains valid after closure/suspension,
+            # but only after checking current ownership under the voter lock.
+            existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+            if existing:
+                result = replay(existing)
+                await self.session.commit()
+                return result
+            if election.status != ElectionStatus.OPEN.value:
+                raise ElectionNotActiveError("Election is not open")
+            if voter.status != VoterStatus.ACTIVE.value:
+                raise VoterNotEligibleError("Voter not eligible")
+            candidate = await self.candidate_repo.get_by_id(candidate_id)
+            if not candidate:
+                raise CandidateNotFoundError("Candidate not found")
+            if voter.constituency_id != candidate.constituency_id:
+                raise CandidateNotInConstituencyError("Candidate is not in voter's constituency")
+            booth = await self.booth_repo.get_by_id_for_update(booth_id)
+            if not booth:
+                raise BoothNotFoundError("Polling booth not found")
+            existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+            if existing:
+                result = replay(existing)
+                await self.session.commit()
+                return result
+            if booth.status != BoothStatus.OPEN.value:
+                raise BoothClosedError("Polling booth is closed")
+            if booth.constituency_id != voter.constituency_id:
+                raise InvalidConstituencyError("Booth is not in voter's constituency")
+            if await self.voting_record_repo.get_by_voter_and_election(voter_id, election_id):
+                raise DuplicateVoteError("Voter has already voted in this election")
+            request_id = uuid.uuid4()
+            record = VotingRecord(
+                request_id=request_id, election_id=election_id, voter_id=voter_id,
+                candidate_id=candidate_id, booth_id=booth_id, polling_booth_id=booth_id,
+                idempotency_key=idempotency_key, status="COMMITTED", transaction_id=str(uuid.uuid4()),
+                timestamp=datetime.now(timezone.utc),
+            )
+            selection_hash = hashlib.sha256(
+                f"{election_id}:{voter_id}:{candidate_id}:{booth_id}:{idempotency_key}".encode("utf-8")
+            ).hexdigest()
             with trace.get_tracer(__name__).start_as_current_span("vote.acceptance.commit"):
                 self.session.add(record)
                 await self.session.flush()
-                ballot_selection.voting_record_id = record.id
-                self.session.add(ballot_selection)
-
-                outbox_event = OutboxEvent(
-                    aggregate_type="voting_record",
-                    aggregate_id=record.id,
-                    event_type="vote.accepted",
-                    payload=json.dumps(
-                        {
-                            "vote_id": str(record.id),
-                        },
-                        sort_keys=True,
-                    ),
-                    trace_context=json.dumps(inject_trace_context(), sort_keys=True),
-                )
-                self.session.add(outbox_event)
+                record_id = record.id
+                self.session.add(BallotSelection(voting_record_id=record_id, candidate_id=candidate_id,
+                                                 booth_id=booth_id, selection_hash=selection_hash))
+                self.session.add(OutboxEvent(aggregate_type="voting_record", aggregate_id=record_id,
+                                             event_type="vote.accepted", payload=json.dumps({"vote_id": str(record_id)}, sort_keys=True),
+                                             trace_context=json.dumps(inject_trace_context(), sort_keys=True)))
                 await self.session.commit()
         except IntegrityError:
             await self.session.rollback()
-            existing_record = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
-            if existing_record:
-                if (
-                    existing_record.voter_id == voter_id
-                    and existing_record.candidate_id == candidate_id
-                    and (existing_record.booth_id or existing_record.polling_booth_id) == booth_id
-                    and existing_record.election_id == election_id
-                ):
-                    return {
-                        "status": "COMMITTED",
-                        "request_id": str(existing_record.request_id or existing_record.id),
-                        "transaction_id": str(existing_record.id),
-                        "idempotency_key": existing_record.idempotency_key,
-                        "election_id": str(existing_record.election_id),
-                        "replayed": True,
-                    }
-                raise DuplicateVoteError(
-                    f"Idempotency key '{idempotency_key}' was already used with a different ballot payload"
-                )
-            raise DuplicateVoteError(f"Voter '{voter_id}' has already voted in election '{election_id}'")
+            # Reacquire voter lock and validate ownership before resolving an insert race.
+            try:
+                if self.session.get_bind().dialect.name == "postgresql":
+                    await self.session.execute(text("SET LOCAL lock_timeout = '2s'"))
+                voter = await self.voter_repo.get_by_id_for_ballot(voter_id)
+                if voter is None or (actor_user_id is not None and voter.user_id != actor_user_id):
+                    raise VoterNotEligibleError("Voter not eligible")
+                existing = await self.voting_record_repo.get_by_idempotency_key(idempotency_key)
+                if existing:
+                    result = replay(existing)
+                    await self.session.commit()
+                    return result
+                if await self.voting_record_repo.get_by_voter_and_election(voter_id, election_id):
+                    raise DuplicateVoteError("Voter has already voted in this election")
+            finally:
+                await self.session.rollback()
+            raise
         except Exception:
             await self.session.rollback()
             raise
 
-        logger.info(
-            "Vote accepted in database transaction",
-            extra={
-                "request_id": str(request_id),
-                "trace_id": trace_id,
-                "status": "COMMITTED",
-            },
-        )
-
-        return {
-            "status": "COMMITTED",
-            "request_id": str(request_id),
-            "transaction_id": str(record.id),
-            "idempotency_key": idempotency_key,
-            "election_id": str(election_id),
-            "replayed": False,
-        }
+        logger.info("Vote accepted in database transaction", extra={"request_id": str(request_id), "trace_id": trace_id, "status": "COMMITTED"})
+        return {"status": "COMMITTED", "request_id": str(request_id), "transaction_id": str(record_id),
+                "idempotency_key": idempotency_key, "election_id": str(election_id), "replayed": False}
 
     async def has_voted(self, voter_id: uuid.UUID) -> bool:
         """Check if voter has already voted (async read-only)."""

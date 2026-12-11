@@ -1,48 +1,50 @@
+"""Separate constrained write contracts from backward-compatible response schemas."""
 import uuid
 from datetime import date
-from pydantic import BaseModel, ConfigDict
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.utils.enums import CONFIG
 
 
-class ConstituencyBase(BaseModel):
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class ConstituencyCreate(StrictModel):
+    name: str = Field(min_length=1, max_length=100)
+    region: str = Field(min_length=1, max_length=100)
+
+
+class ConstituencyResponse(BaseModel):
+    id: uuid.UUID
     name: str
     region: str
-
-
-class ConstituencyCreate(ConstituencyBase):
-    pass
-
-
-class ConstituencyResponse(ConstituencyBase):
-    id: uuid.UUID
     model_config = ConfigDict(from_attributes=True)
 
 
-class BoothBase(BaseModel):
+class BoothCreate(StrictModel):
+    booth_code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Z0-9-]+$")
+    location: str = Field(min_length=1, max_length=255)
+    capacity: int = Field(ge=CONFIG.MIN_BOOTH_CAPACITY, le=CONFIG.MAX_BOOTH_CAPACITY, strict=True)
+    constituency_id: uuid.UUID
+
+
+class BoothResponse(BaseModel):
+    id: uuid.UUID
     booth_code: str
     location: str
     capacity: int
     constituency_id: uuid.UUID
-    status: str = "active"
-
-
-class BoothCreate(BoothBase):
-    pass
-
-
-class BoothResponse(BoothBase):
-    id: uuid.UUID
+    status: str
     model_config = ConfigDict(from_attributes=True)
 
 
-class CandidateBase(BaseModel):
-    national_id: str
-    full_name: str
-    party: str
+class CandidateCreate(StrictModel):
+    national_id: str = Field(min_length=4, max_length=50, pattern=r"^[A-Za-z0-9-]+$")
+    full_name: str = Field(min_length=1, max_length=100)
+    party: str = Field(min_length=1, max_length=100)
     constituency_id: uuid.UUID
-
-
-class CandidateCreate(CandidateBase):
-    pass
 
 
 class CandidatePublic(BaseModel):
@@ -58,22 +60,21 @@ class CandidateAdmin(CandidatePublic):
     user_id: uuid.UUID | None
 
 
-# Backward-compatible import for the privileged registration endpoint.
 CandidateResponse = CandidateAdmin
 
 
-class VoterBase(BaseModel):
+class VoterCreate(StrictModel):
+    national_id: str = Field(min_length=4, max_length=50, pattern=r"^[A-Za-z0-9-]+$")
+    full_name: str = Field(min_length=1, max_length=100)
+    dob: date
+    constituency_id: uuid.UUID
+
+
+class VoterResponse(BaseModel):
+    id: uuid.UUID
     national_id: str
     full_name: str
     dob: date
     constituency_id: uuid.UUID
-    status: str = "active"
-
-
-class VoterCreate(VoterBase):
-    pass
-
-
-class VoterResponse(VoterBase):
-    id: uuid.UUID
+    status: str
     model_config = ConfigDict(from_attributes=True)

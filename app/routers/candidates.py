@@ -9,7 +9,6 @@ from app.models.candidate import Candidate
 from app.models.user import User
 from app.schemas.domain import CandidateAdmin, CandidateCreate, CandidatePublic, CandidateResponse
 from app.services.factories import ServiceFactory
-from app.utils.exceptions import AuthorizationError, ElectionException
 from app.utils.authorization import PERMISSIONS
 
 router = APIRouter()
@@ -22,12 +21,7 @@ async def register_candidate(
     current_user: User = Depends(require_permission("candidate.register")),
 ):
     service = ServiceFactory.get_candidate_service(db)
-    try:
-        return await service.register_candidate(payload, actor=current_user)
-    except AuthorizationError as exc:
-        raise HTTPException(status_code=403, detail=exc.message) from exc
-    except ElectionException as exc:
-        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return await service.register_candidate(payload, actor=current_user)
 
 
 @router.get("/{candidate_id}", response_model=CandidateAdmin | CandidatePublic)

@@ -1,27 +1,27 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.api.deps import require_permission
 from app.models.user import User
 from app.services.factories import ServiceFactory
-from app.utils.authorization import authorize_action
-from app.utils.exceptions import AuthorizationError
+from app.schemas.domain import StrictModel
+from app.utils.enums import ElectionStatus
 
 router = APIRouter(prefix="/elections", tags=["Elections"])
 
 
-class ElectionCreateRequest(BaseModel):
+class ElectionCreateRequest(StrictModel):
     name: str = Field(..., min_length=1, max_length=200)
-    description: str | None = None
-    status: str = "DRAFT"
+    description: str | None = Field(default=None, max_length=1000)
+    status: ElectionStatus = ElectionStatus.DRAFT
 
 
-class ElectionStatusUpdateRequest(BaseModel):
-    status: str = Field(...)
+class ElectionStatusUpdateRequest(StrictModel):
+    status: ElectionStatus
 
 
 @router.post("", response_model=dict, status_code=status.HTTP_201_CREATED)
@@ -34,7 +34,7 @@ async def create_election(
     election = await service.create_election(
         name=payload.name,
         description=payload.description,
-        status=payload.status,
+        status=payload.status.value,
         actor=current_user,
     )
     return {"id": str(election.id), "name": election.name, "status": election.status}
@@ -61,10 +61,5 @@ async def update_election_status(
     current_user: User = Depends(require_permission("election.manage")),
 ):
     service = ServiceFactory.get_election_service(db)
-    try:
-        election = await service.transition_status(election_id, payload.status, actor=current_user)
-    except AuthorizationError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.message) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    election = await service.transition_status(election_id, payload.status.value, actor=current_user)
     return {"id": str(election.id), "name": election.name, "status": election.status}

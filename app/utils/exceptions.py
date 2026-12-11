@@ -199,3 +199,15 @@ class ElectionNotActiveError(ElectionException):
     """Raised when an operation is attempted outside the election window."""
 
     pass
+
+
+class ElectionNotFoundError(ElectionException):
+    """Election does not exist."""
+
+
+class VoterNotEligibleError(ElectionException):
+    """Voter is not eligible or not owned by the authenticated account."""
+
+
+class InvalidTransitionError(ValidationError):
+    """Requested state transition is disallowed."""

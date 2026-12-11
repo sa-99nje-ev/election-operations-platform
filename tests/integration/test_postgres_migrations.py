@@ -86,7 +86,7 @@ def test_full_alembic_upgrade_in_isolated_postgres_schema(monkeypatch):
             "audit_chain_state",
             "audit_checkpoints",
         }.issubset(table_names)
-        assert revision == "7ac418d92e61"
+        assert revision == "a2c01b4d6e90"
         assert "constituency_id" in user_columns
         assert [row.sequence_number for row in audit_rows] == [1, 2]
         assert audit_rows[0].previous_hash is None
@@ -144,6 +144,35 @@ def test_duplicate_account_links_block_migration_without_data_loss(monkeypatch):
             connection.execute(text(f'SET search_path TO "{schema_name}"'))
             assert connection.execute(text("SELECT count(*) FROM voters")).scalar_one() == 2
             assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "fb9a3e4c1d72"
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
+        engine.dispose()
+
+
+def test_voter_lock_marker_upgrade_downgrade_roundtrip(monkeypatch):
+    schema_name = f'voter_lock_test_{uuid.uuid4().hex}'
+    engine = create_engine(make_url(POSTGRES_URL).set(drivername='postgresql+psycopg'))
+    with engine.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
+    try:
+        monkeypatch.setenv('DATABASE_URL', POSTGRES_URL)
+        monkeypatch.setenv('MIGRATION_DATABASE_URL', POSTGRES_URL)
+        monkeypatch.setenv('MIGRATION_TEST_SCHEMA', schema_name)
+        config = Config('alembic.ini')
+        command.upgrade(config, '7ac418d92e61')
+        for revision, present in [('a2c01b4d6e90', True), ('7ac418d92e61', False), ('a2c01b4d6e90', True)]:
+            if present:
+                command.upgrade(config, revision)
+            else:
+                command.downgrade(config, revision)
+            with engine.connect() as connection:
+                connection.execute(text(f'SET search_path TO "{schema_name}"'))
+                names = {c['name'] for c in inspect(connection).get_columns('voters')}
+                assert ('ballot_lock_marker' in names) is present
+                checks = {c['name'] for c in inspect(connection).get_check_constraints('voters')}
+                assert ('ck_voters_ballot_lock_marker_zero' in checks) is present
+                assert connection.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == revision
     finally:
         with engine.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))

@@ -39,3 +39,5 @@ install_eop_sec01.py
 install_eop_sec02_03.py
 .env.dashboard-*
 install_eop_sec04_06.py
+
+install_eop_phase2a.py

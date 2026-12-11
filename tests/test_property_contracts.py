@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 from app.main import app
 from app.services.election_service import ElectionService
 from app.utils.enums import ElectionStatus
-from app.utils.exceptions import ValidationError
+from app.utils.exceptions import InvalidTransitionError
 
 
 @given(
@@ -33,7 +33,7 @@ def test_lifecycle_rejects_disallowed_transitions(current, requested):
         result = asyncio.run(service.transition_status("synthetic", requested, actor))
         assert result.status == requested
     else:
-        with pytest.raises(ValidationError):
+        with pytest.raises(InvalidTransitionError):
             asyncio.run(service.transition_status("synthetic", requested, actor))
 
 

@@ -353,3 +353,12 @@ async def test_dashboard_aggregate_view_matches_authoritative_voter_counts(role_
         async with role_engines["migrator"].begin() as conn:
             await conn.execute(text("DELETE FROM voters WHERE id=:id"), {"id": voter})
             await conn.execute(text("DELETE FROM constituencies WHERE id=:id"), {"id": district})
+
+
+@pytest.mark.asyncio
+async def test_ballot_voter_lock_privilege_without_status_update(role_engines):
+    async with role_engines['ballot'].connect() as connection:
+        await connection.execute(text('SELECT id FROM voters LIMIT 0 FOR SHARE'))
+        assert await connection.scalar(text("SELECT has_column_privilege(current_user, 'voters', 'ballot_lock_marker', 'UPDATE')"))
+        assert not await connection.scalar(text("SELECT has_column_privilege(current_user, 'voters', 'status', 'UPDATE')"))
+        await _assert_statement_denied(connection, "UPDATE voters SET status='active' WHERE false")

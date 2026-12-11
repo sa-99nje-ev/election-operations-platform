@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.config.settings import settings
 from app.core.security import create_access_token
+from app.core.error_handlers import register_error_handlers
 from app.database import get_ballot_db, get_db
 from app.main import app as production_app
 from app.models.ballot_selection import BallotSelection
@@ -86,6 +87,7 @@ async def exercise_synthetic_workflow(
         await session.commit()
 
     app = FastAPI()
+    register_error_handlers(app)
     app.include_router(auth.router, prefix="/auth")
     app.include_router(voters.router, prefix="/voters")
     app.include_router(vote.router)
@@ -119,7 +121,6 @@ async def exercise_synthetic_workflow(
                 "full_name": "Synthetic",
                 "dob": "1990-01-01",
                 "constituency_id": str(district_id),
-                "status": "active",
             },
         )
         assert registration.status_code == 201
