@@ -11,6 +11,8 @@ services:
       ELECTION_API_DB_PASSWORD: ${ELECTION_API_DB_PASSWORD:?Set ELECTION_API_DB_PASSWORD in .env}
       ELECTION_BALLOT_DB_USER: ${ELECTION_BALLOT_DB_USER:?Set ELECTION_BALLOT_DB_USER in .env}
       ELECTION_BALLOT_DB_PASSWORD: ${ELECTION_BALLOT_DB_PASSWORD:?Set ELECTION_BALLOT_DB_PASSWORD in .env}
+      ELECTION_DISPATCHER_DB_USER: ${ELECTION_DISPATCHER_DB_USER:?Provision dispatcher credentials}
+      ELECTION_DISPATCHER_DB_PASSWORD: ${ELECTION_DISPATCHER_DB_PASSWORD:?Provision dispatcher credentials}
       ELECTION_WORKER_DB_USER: ${ELECTION_WORKER_DB_USER:?Set ELECTION_WORKER_DB_USER in .env}
       ELECTION_WORKER_DB_PASSWORD: ${ELECTION_WORKER_DB_PASSWORD:?Set ELECTION_WORKER_DB_PASSWORD in .env}
       ELECTION_MIGRATOR_DB_USER: ${ELECTION_MIGRATOR_DB_USER:?Set ELECTION_MIGRATOR_DB_USER in .env}
@@ -60,9 +62,6 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${ELECTION_API_DB_USER}:${ELECTION_API_DB_PASSWORD}@postgres:5432/election_db
       BALLOT_DATABASE_URL: postgresql+asyncpg://${ELECTION_BALLOT_DB_USER}:${ELECTION_BALLOT_DB_PASSWORD}@postgres:5432/election_db
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_DISPATCHER_PASSWORD: ${REDIS_DISPATCHER_PASSWORD:?Initialize Redis ACL credentials}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Configure a strong API JWT key}
       ALLOWED_HOSTS: '["localhost","127.0.0.1"]'
       EOP_API_ROOT_PATH: /api
@@ -73,18 +72,52 @@ services:
       OTEL_TRACE_RATIO: ${OTEL_TRACE_RATIO:-0.1}
     networks:
       - default
-      - queue
       - ingress
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  dispatcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: election_dispatcher
+    command: ["python", "-m", "app.dispatcher"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${ELECTION_DISPATCHER_DB_USER}:${ELECTION_DISPATCHER_DB_PASSWORD}@postgres:5432/election_db
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DISPATCHER_PASSWORD: ${REDIS_DISPATCHER_PASSWORD:?Initialize Redis ACL credentials}
+      EOP_RUNTIME_ROLE: dispatcher
+      ENVIRONMENT: production
+      OTEL_SERVICE_NAME: election-dispatcher
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_TRACE_RATIO: ${OTEL_TRACE_RATIO:-0.1}
+    networks:
+      - default
+      - queue
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9100/health', timeout=3)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    stop_grace_period: 10s
     restart: unless-stopped
 
   worker:

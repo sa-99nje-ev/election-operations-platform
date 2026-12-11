@@ -13,6 +13,8 @@ set -eu
 : "${ELECTION_MIGRATOR_DB_PASSWORD:?ELECTION_MIGRATOR_DB_PASSWORD must be set}"
 : "${ELECTION_DASHBOARD_DB_USER:?ELECTION_DASHBOARD_DB_USER must be set}"
 : "${ELECTION_DASHBOARD_DB_PASSWORD:?ELECTION_DASHBOARD_DB_PASSWORD must be set}"
+: "${ELECTION_DISPATCHER_DB_USER:?ELECTION_DISPATCHER_DB_USER must be set}"
+: "${ELECTION_DISPATCHER_DB_PASSWORD:?ELECTION_DISPATCHER_DB_PASSWORD must be set}"
 
 # The PostgreSQL image executes 10-bootstrap-roles.sql immediately after this
 # validation script; do not invoke psql here or the SQL would run twice.

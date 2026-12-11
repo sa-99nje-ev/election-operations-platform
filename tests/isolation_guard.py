@@ -2,7 +2,7 @@
 import re
 from sqlalchemy.engine import make_url
 
-ROLES = ("API", "BALLOT", "WORKER", "DASHBOARD", "MIGRATOR")
+ROLES = ("API", "BALLOT", "WORKER", "DASHBOARD", "MIGRATOR", "DISPATCHER")
 TOKEN_VAR = "EOP_TEST_ISOLATION_TOKEN"
 
 

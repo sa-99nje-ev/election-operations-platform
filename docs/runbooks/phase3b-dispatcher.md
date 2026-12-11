@@ -1,0 +1,9 @@
+# Phase 3B — Independent dispatcher (synthetic demonstration)
+
+API processes do not connect to Redis. Dispatcher uses its own PostgreSQL login and the existing dispatcher Redis ACL. It reconciles recent committed records (24 hours) every 2 seconds in batches of at most 100; historical sweep batches continue until the query returns fewer than 100 inserts, then wait 6 hours. Claim limit is 50. Database-clock leases and M04 delivery fencing are unchanged. Internal health on port 9100 describes recent successful cycles, not an end-to-end delivery guarantee. Metrics are counters for this process and reset after restart.
+
+Existing deployment: ensure M04 is applied, back up and stop proxy/API/worker/dashboard before provisioning. Run `uv run --no-sync python scripts/postgres/provision_dispatcher.py` to create or verify the role and update ignored `.env`. Never rotate an existing dispatcher password automatically. Build api, dispatcher, worker, migration and dashboard. Reapply runtime grants through the migration service. Start API, worker, dashboard and dispatcher, then proxy. Verify with `scripts/verification/verify_sec0406.py`. No schema migration is added. For new deployments populate dispatcher credentials in `.env` before first Compose start. Keep the database volume. Migration/privilege setup remains an explicit maintenance command before startup, as in earlier phases.
+
+The dispatcher finishes the current batch on SIGTERM if it can within seven seconds; if the deadline is exceeded, it cancels the batch and unacknowledged claims recover through expiry. No work is falsely acknowledged. Do not run old API images after revoking the old dispatch privileges. Never flush Redis.
+
+QUE-04 operator listing, summary and audited bulk requeue are not included. Worker is acknowledgement-only, not a ballot writer or results tally processor. Full process-level SIGTERM and actual Compose Redis-outage testing remain required to close QUE-03.

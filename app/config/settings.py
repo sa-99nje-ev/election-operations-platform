@@ -64,10 +64,35 @@ class WorkerRuntimeSettings(RuntimeSettings):
         return self
 
 
-def load_runtime_settings() -> Settings | WorkerRuntimeSettings:
+class DispatcherRuntimeSettings(RuntimeSettings):
+    REDIS_DISPATCHER_PASSWORD: SecretStr | None = None
+    model_config = ConfigDict(env_file=None, extra="ignore", hide_input_in_errors=True)
+
+    @model_validator(mode="after")
+    def validate_dispatcher(self):
+        if self.ENVIRONMENT.lower() in {"production", "staging"}:
+            try:
+                url = make_url(self.DATABASE_URL)
+            except Exception:
+                raise ValueError("Dispatcher DATABASE_URL must be valid") from None
+            if url.drivername != "postgresql+asyncpg" or not url.username or not url.password or url.password == "change_me":
+                raise ValueError("Dispatcher DATABASE_URL must use configured credentials")
+            if not self.REDIS_DISPATCHER_PASSWORD or not self.REDIS_DISPATCHER_PASSWORD.get_secret_value():
+                raise ValueError("Dispatcher Redis authentication is required")
+        return self
+
+
+def load_runtime_settings() -> Settings | WorkerRuntimeSettings | DispatcherRuntimeSettings:
+
     role = os.getenv("EOP_RUNTIME_ROLE", "api")
     if role == "api":
         return Settings()
+    if role == "dispatcher":
+        forbidden = ("JWT_SECRET_KEY", "SECRET_KEY", "BALLOT_DATABASE_URL", "REDIS_WORKER_PASSWORD",
+                     "DASHBOARD_ADMIN_TOKEN_SHA256")
+        if any(os.getenv(name) for name in forbidden):
+            raise RuntimeError("Forbidden dispatcher environment variables")
+        return DispatcherRuntimeSettings(_env_file=None)
     if role != "worker":
         raise RuntimeError("Unknown EOP_RUNTIME_ROLE")
     forbidden = ("JWT_SECRET_KEY", "SECRET_KEY", "BALLOT_DATABASE_URL", "REDIS_DISPATCHER_PASSWORD",
@@ -83,5 +108,6 @@ settings = load_runtime_settings()
 
 def require_api_settings() -> Settings:
     if not isinstance(settings, Settings):
-        raise RuntimeError("API authentication is unavailable in worker runtime")
+        role = "dispatcher" if isinstance(settings, DispatcherRuntimeSettings) else "worker"
+        raise RuntimeError(f"API authentication is unavailable in {role} runtime")
     return settings

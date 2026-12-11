@@ -9,6 +9,8 @@
 \getenv migrator_password ELECTION_MIGRATOR_DB_PASSWORD
 \getenv dashboard_user ELECTION_DASHBOARD_DB_USER
 \getenv dashboard_password ELECTION_DASHBOARD_DB_PASSWORD
+\getenv dispatcher_user ELECTION_DISPATCHER_DB_USER
+\getenv dispatcher_password ELECTION_DISPATCHER_DB_PASSWORD
 
 SELECT format(
     'CREATE ROLE election_api_role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
@@ -102,4 +104,15 @@ SELECT format('ALTER SCHEMA public OWNER TO %I', :'migrator_user')
 \gexec
 GRANT USAGE ON SCHEMA public TO election_api_role, election_ballot_role, election_selection_role,
     election_audit_role, election_worker_role, election_dashboard_role;
+SELECT format('CREATE ROLE election_dispatcher_role NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'election_dispatcher_role')
+\gexec
+SELECT format('CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'dispatcher_user', :'dispatcher_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'dispatcher_user')
+\gexec
+GRANT election_dispatcher_role TO :"dispatcher_user";
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), :'dispatcher_user')
+\gexec
+GRANT USAGE ON SCHEMA public TO election_dispatcher_role;
+
 \set QUIET 0

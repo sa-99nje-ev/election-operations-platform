@@ -1,15 +1,11 @@
-import asyncio
-import logging
-from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.core.http_security import HttpSecurityMiddleware
 
 from app.config.settings import require_api_settings
-from app.core.redis_connection import create_eop_pool
 from app.core.tracing import configure_tracing
-from app.database import AsyncSessionLocal, ballot_engine, engine
+from app.database import ballot_engine, engine
 from app.routers import (
     audit,
     auth,
@@ -22,63 +18,13 @@ from app.routers import (
     voters,
     vote,
 )
-from app.services.outbox_processor_service import OutboxProcessorService
 from app.core.error_handlers import register_error_handlers
 
 settings = require_api_settings()
-logger = logging.getLogger(__name__)
-
-
-async def _outbox_drain_loop(app: FastAPI) -> None:
-    while True:
-        try:
-            redis_pool = getattr(app.state, "redis_pool", None)
-            if redis_pool is None:
-                try:
-                    redis_pool = await create_eop_pool()
-                    app.state.redis_pool = redis_pool
-                except Exception:
-                    logger.warning("Redis unavailable; outbox events remain pending", exc_info=True)
-            async with AsyncSessionLocal() as session:
-                processor = OutboxProcessorService(session=session, arq_pool=redis_pool)
-                await processor.drain_pending(limit=50)
-        except Exception:
-            logger.exception("Outbox drain loop failed")
-        await asyncio.sleep(5)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.redis_pool = None
-    app.state.outbox_task = None
-    try:
-        app.state.redis_pool = await create_eop_pool()
-    except Exception:
-        logger.warning("Redis unavailable at startup; outbox events will remain durable", exc_info=True)
-        app.state.redis_pool = None
-
-    app.state.outbox_task = asyncio.create_task(_outbox_drain_loop(app))
-
-    try:
-        yield
-    finally:
-        task = getattr(app.state, "outbox_task", None)
-        if task is not None:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-        redis_pool = getattr(app.state, "redis_pool", None)
-        if redis_pool is not None:
-            await redis_pool.close(close_connection_pool=True)
-
-
 app = FastAPI(
     title=settings.APP_NAME,
     version="0.1.0",
     description="Election Operations Platform API",
-    lifespan=lifespan,
     root_path=settings.EOP_API_ROOT_PATH,
 )
 app.add_middleware(HttpSecurityMiddleware)
@@ -94,10 +40,7 @@ configure_tracing(engine=ballot_engine)
 
 @app.get("/health")
 async def health_check():
-    return {
-        "status": "ok",
-        "redis_connected": bool(getattr(app.state, "redis_pool", None)),
-    }
+    return {"status": "ok"}
 
 
 app.include_router(auth.router, prefix="/auth")

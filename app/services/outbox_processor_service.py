@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -27,7 +28,9 @@ class OutboxProcessorService:
         self.arq_pool = arq_pool
         self.outbox_repo = OutboxEventRepository(session)
 
-    async def reconcile_missing_events(self, limit: int = 100) -> int:
+    async def reconcile_missing_events(self, limit: int = 100, since: datetime | None = None) -> int:
+        if not 1 <= limit <= 500:
+            raise ValueError("Invalid reconcile limit")
         missing_event = (
             select(OutboxEvent.id)
             .where(
@@ -42,9 +45,12 @@ class OutboxProcessorService:
             .order_by(VotingRecord.id)
             .limit(limit)
         )
+        if since is not None:
+            statement = statement.where(VotingRecord.voted_at >= since)
         result = await self.session.execute(statement)
         vote_ids = list(result.scalars().all())
         if not vote_ids:
+            await self.session.commit()
             return 0
 
         created_at = await database_now(self.session)
@@ -76,8 +82,9 @@ class OutboxProcessorService:
         await self.session.commit()
         return len(rows)
 
-    async def drain_pending(self, limit: int = 50) -> int:
-        await self.reconcile_missing_events()
+    async def drain_pending(self, limit: int = 50, *, reconcile: bool = True) -> int:
+        if reconcile:
+            await self.reconcile_missing_events()
         if self.arq_pool is None:
             return 0
 

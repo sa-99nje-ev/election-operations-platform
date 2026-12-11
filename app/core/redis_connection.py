@@ -1,15 +1,17 @@
-"""Single configuration contract for the API producer and ARQ worker."""
+"""Single configuration contract for the dispatcher and ARQ worker."""
 from arq import create_pool
 from arq.connections import RedisSettings
 
-from app.config.settings import require_api_settings, settings
+from app.config.settings import DispatcherRuntimeSettings, settings
 from app.core.redis_security import QUEUE_NAME
 from app.workers.serialization import deserialize_job, serialize_job
 
 
 def redis_settings_for(identity: str) -> RedisSettings:
     if identity == "dispatcher":
-        username, password = "eop_dispatcher", require_api_settings().REDIS_DISPATCHER_PASSWORD
+        if settings.ENVIRONMENT.lower() in {"production", "staging"} and not isinstance(settings, DispatcherRuntimeSettings):
+            raise RuntimeError("Production Redis publishing requires dispatcher runtime")
+        username, password = "eop_dispatcher", getattr(settings, "REDIS_DISPATCHER_PASSWORD", None)
     elif identity == "worker":
         username, password = "eop_worker", settings.REDIS_WORKER_PASSWORD
     else:

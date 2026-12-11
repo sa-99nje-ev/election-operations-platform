@@ -23,7 +23,7 @@ from app.models.outbox_event import OutboxEvent
 from app.models.user import User
 from app.models.voter import Voter
 from app.services.identity_verification_service import attest_in_person
-from app.services.outbox_processor_service import OutboxProcessorService
+from app.dispatcher import DispatcherState, cycle
 from app.workers import voting_worker
 from tests.synthetic_workflow import exercise_synthetic_workflow
 from tests.redis_fixture import authenticated_pools
@@ -68,7 +68,7 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
             }
         )
         env.pop("MIGRATION_TEST_SCHEMA", None)
-        for role in ("API", "BALLOT", "WORKER", "MIGRATOR", "DASHBOARD"):
+        for role in ("API", "BALLOT", "WORKER", "MIGRATOR", "DASHBOARD", "DISPATCHER"):
             env[f"ELECTION_{role}_DB_USER"] = "container_" + role.lower()
             env[f"ELECTION_{role}_DB_PASSWORD"] = password
         subprocess.run(
@@ -93,11 +93,13 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
             subprocess.run(command, env=env, check=True, capture_output=True, text=True, timeout=120)
 
         admin_engine = create_async_engine(admin_async)
+        dispatcher_engine = create_async_engine(admin_async.set(username="container_dispatcher"))
         api_engine = create_async_engine(api_url)
         worker_engine = create_async_engine(worker_url)
         ballot_engine = create_async_engine(admin_async.set(username="container_ballot"))
         admin_factory = async_sessionmaker(admin_engine, expire_on_commit=False)
         api_factory = async_sessionmaker(api_engine, expire_on_commit=False)
+        dispatcher_factory = async_sessionmaker(dispatcher_engine, expire_on_commit=False)
         monkeypatch.setattr(
             voting_worker, "AsyncSessionLocal", async_sessionmaker(worker_engine, expire_on_commit=False)
         )
@@ -150,9 +152,9 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
             pool, worker_pool = await authenticated_pools(
                 redis.get_container_host_ip(), int(redis.get_exposed_port(6379))
             )
-            async with api_factory() as session:
-                dispatched = await OutboxProcessorService(session, arq_pool=pool).drain_pending()
-                assert dispatched == 1
+            state = DispatcherState()
+            await cycle(dispatcher_factory, pool, state)
+            assert state.dispatched == 1
             worker = Worker(
                 functions=voting_worker.WorkerSettings.functions,
                 redis_pool=worker_pool,
@@ -176,6 +178,7 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
                 admin_engine=admin_engine,
                 admin_url=admin_async,
                 api_factory=api_factory,
+                dispatcher_factory=dispatcher_factory,
                 ballot_engine=ballot_engine,
                 pool=pool,
                 worker_pool=worker_pool,
@@ -198,5 +201,6 @@ async def test_container_migrations_roles_dispatch_and_worker_ack(monkeypatch, c
                 await pool.aclose()
             await admin_engine.dispose()
             await api_engine.dispose()
+            await dispatcher_engine.dispose()
             await worker_engine.dispose()
             await ballot_engine.dispose()

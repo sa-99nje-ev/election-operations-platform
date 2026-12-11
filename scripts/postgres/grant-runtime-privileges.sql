@@ -4,6 +4,7 @@ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_ballot_role;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_selection_role;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_audit_role;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_worker_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_dispatcher_role;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_dashboard_role;
 
 GRANT SELECT ON users TO election_api_role;
@@ -13,7 +14,10 @@ GRANT SELECT, INSERT, UPDATE ON elections, constituencies, polling_booths, voter
 REVOKE SELECT (polling_booth_id) ON voting_records FROM election_api_role;
 GRANT SELECT (id, candidate_id, election_id, booth_id, status, voted_at, timestamp)
     ON voting_records TO election_api_role;
-GRANT SELECT, INSERT, UPDATE ON outbox_events TO election_api_role;
+GRANT SELECT ON outbox_events TO election_api_role;
+GRANT UPDATE (status, attempts, delivery_generation, available_at, locked_until, last_error, last_dispatch_outcome) ON outbox_events TO election_api_role;
+GRANT SELECT (id, status, voted_at) ON voting_records TO election_dispatcher_role;
+GRANT SELECT, INSERT, UPDATE ON outbox_events TO election_dispatcher_role;
 GRANT INSERT, UPDATE ON audit_logs, audit_chain_state TO election_api_role;
 GRANT INSERT ON audit_checkpoints TO election_api_role;
 
@@ -47,4 +51,4 @@ GRANT SELECT (id, candidate_id, booth_id, voted_at)
 GRANT SELECT (event_type, created_at) ON audit_logs TO election_dashboard_role;
 
 GRANT USAGE ON SCHEMA public TO election_api_role, election_ballot_role,
-    election_selection_role, election_audit_role, election_worker_role, election_dashboard_role;
+    election_selection_role, election_audit_role, election_worker_role, election_dashboard_role, election_dispatcher_role;

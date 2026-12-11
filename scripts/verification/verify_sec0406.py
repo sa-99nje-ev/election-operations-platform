@@ -22,7 +22,7 @@ def container(service):
 
 
 def main():
-    for service in ('api', 'worker', 'dashboard', 'proxy'):
+    for service in ('api', 'worker', 'dashboard', 'proxy', 'dispatcher'):
         cid = container(service)
         assert docker('exec', cid, 'id', '-u') == '10001', f'{service}: unexpected runtime UID'
         cfg = json.loads(docker('inspect', '--format', '{{json .HostConfig}}', cid))
@@ -70,7 +70,19 @@ def main():
     else:
         raise RuntimeError('HTTPS API health did not become ready')
     assert json.loads(body)['status'] == 'ok'
-    assert json.loads(body)['redis_connected'] is True, 'API reports no Redis pool'
+    assert 'redis_connected' not in json.loads(body), 'API still reports Redis dependency'
+    api_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('api')))
+    dispatcher_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('dispatcher')))
+    redis_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('redis')))
+    assert not (set(api_networks) & set(redis_networks)), 'API still shares Redis network'
+    assert set(dispatcher_networks) & set(redis_networks), 'Dispatcher cannot reach Redis network'
+    for service, forbidden in (('api', ('REDIS_DISPATCHER_PASSWORD', 'REDIS_WORKER_PASSWORD')),
+                               ('dispatcher', ('JWT_SECRET_KEY', 'BALLOT_DATABASE_URL', 'REDIS_WORKER_PASSWORD'))):
+        names = set(docker('exec', container(service), 'python', '-c', 'import os; print("\\n".join(os.environ))').splitlines())
+        assert not (names & set(forbidden)), f'{service}: forbidden credential variable present'
+    assert docker('exec', container('dispatcher'), 'python', '-c', 'import urllib.request; print(urllib.request.urlopen("http://localhost:9100/health", timeout=3).read().decode().strip())') == 'ok'
+    print('PASS dispatcher: isolated network/credentials and internal health')
+
     for name, expected in {'Strict-Transport-Security': 'max-age=31536000', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'}.items():
         assert headers.get(name) == expected, f'Missing or incorrect header {name}'
     assert headers.get('Content-Security-Policy'), 'Missing API CSP'

@@ -1,19 +1,11 @@
-"""
-Service layer package exports.
-"""
+"""Lazy service exports; importing the dispatcher never initializes API authentication."""
+from importlib import import_module
 
-from app.services.factories import ServiceFactory
-from app.services.auth_service import AuthService
-from app.services.voter_service import VoterService
-from app.services.candidate_service import CandidateService
-from app.services.polling_booth_service import PollingBoothService
-from app.services.voting_service import VotingService
+_EXPORTS = {'ServiceFactory': 'app.services.factories', 'AuthService': 'app.services.auth_service', 'VoterService': 'app.services.voter_service', 'CandidateService': 'app.services.candidate_service', 'PollingBoothService': 'app.services.polling_booth_service', 'VotingService': 'app.services.voting_service'}
+__all__ = list(_EXPORTS)
 
-__all__ = [
-    "ServiceFactory",
-    "AuthService",
-    "VoterService",
-    "CandidateService",
-    "PollingBoothService",
-    "VotingService",
-]
+
+def __getattr__(name):
+    if name in _EXPORTS:
+        return getattr(import_module(_EXPORTS[name]), name)
+    raise AttributeError(name)

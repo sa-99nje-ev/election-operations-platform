@@ -10,6 +10,8 @@ services:
       ELECTION_API_DB_PASSWORD: ${EOP_TEST_PASSWORD:?Required disposable DB password}
       ELECTION_BALLOT_DB_USER: eop_ballot_test
       ELECTION_BALLOT_DB_PASSWORD: ${EOP_TEST_PASSWORD:?Required disposable DB password}
+      ELECTION_DISPATCHER_DB_USER: eop_dispatcher_test
+      ELECTION_DISPATCHER_DB_PASSWORD: ${EOP_TEST_PASSWORD:?Required disposable DB password}
       ELECTION_WORKER_DB_USER: eop_worker_test
       ELECTION_WORKER_DB_PASSWORD: ${EOP_TEST_PASSWORD:?Required disposable DB password}
       ELECTION_DASHBOARD_DB_USER: eop_dashboard_test

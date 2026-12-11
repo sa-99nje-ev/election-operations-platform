@@ -24,8 +24,8 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
-EXPECTED_HEAD = "7ac418d92e61"
-ROLES = ("API", "BALLOT", "WORKER", "DASHBOARD", "MIGRATOR")
+EXPECTED_HEAD = "d4e07f6a8b32"
+ROLES = ("API", "BALLOT", "WORKER", "DASHBOARD", "MIGRATOR", "DISPATCHER")
 ROOT = Path.cwd()
 
 
@@ -159,7 +159,7 @@ def main():
     asyncio.run(verify_connection("BOOTSTRAP", bootstrap_url, cfg["POSTGRES_BOOTSTRAP_USER"], check_revision=True))
     for role in ROLES:
         asyncio.run(verify_connection(role, role_urls[role], cfg[f"ELECTION_{role}_DB_USER"], check_revision=role == "MIGRATOR"))
-    print("PASS: All six database identities connect to the modern Docker database.", flush=True)
+    print("PASS: All seven database identities connect to the modern Docker database.", flush=True)
 
     test_db = "eop_verify_" + uuid.uuid4().hex[:12]
     print(f"\n=== PHASE 2: CREATE ISOLATED TEST DATABASE {test_db} ===", flush=True)
@@ -174,7 +174,7 @@ def main():
             REVOKE ALL ON SCHEMA public FROM PUBLIC;
             GRANT USAGE ON SCHEMA public TO election_api_role, election_ballot_role,
                 election_selection_role, election_audit_role, election_worker_role,
-                election_dashboard_role;
+                election_dashboard_role, election_dispatcher_role;
         """)
         isolated = {role: url_for(cfg[f"ELECTION_{role}_DB_USER"], cfg[f"ELECTION_{role}_DB_PASSWORD"], test_db, port) for role in ROLES}
         test_bootstrap = url_for(cfg["POSTGRES_BOOTSTRAP_USER"], cfg["POSTGRES_BOOTSTRAP_PASSWORD"], test_db, port)

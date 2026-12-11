@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 ROLE_URLS = {
     role: os.getenv(f"TEST_POSTGRES_{role.upper()}_ROLE_URL")
-    for role in ("api", "ballot", "worker", "dashboard", "migrator")
+    for role in ("api", "ballot", "worker", "dashboard", "migrator", "dispatcher")
 }
 pytestmark = pytest.mark.skipif(
     not all(ROLE_URLS.values()),
@@ -370,3 +370,22 @@ async def test_reporting_roles_use_canonical_booth_only(role_engines):
             await conn.execute(text('SELECT booth_id FROM voting_records LIMIT 0'))
             assert not await conn.scalar(text("SELECT has_column_privilege(current_user, 'voting_records', 'polling_booth_id', 'SELECT')"))
             await _assert_statement_denied(conn, 'SELECT polling_booth_id FROM voting_records LIMIT 0')
+
+@pytest.mark.asyncio
+async def test_dispatcher_has_outbox_access_but_not_voter_or_ballot_access(role_engines):
+    async with role_engines['dispatcher'].connect() as connection:
+        await connection.execute(text('SELECT id, status, voted_at FROM voting_records LIMIT 0'))
+        await connection.execute(text('SELECT id, status, delivery_generation FROM outbox_events LIMIT 0'))
+        assert await connection.scalar(text("SELECT has_table_privilege(current_user, 'outbox_events', 'INSERT')"))
+        assert await connection.scalar(text("SELECT has_table_privilege(current_user, 'outbox_events', 'UPDATE')"))
+        await _assert_statement_denied(connection, 'SELECT voter_id FROM voting_records LIMIT 0')
+        await _assert_statement_denied(connection, 'SELECT candidate_id FROM voting_records LIMIT 0')
+        await _assert_statement_denied(connection, 'SELECT national_id FROM voters LIMIT 0')
+        await _assert_statement_denied(connection, 'SELECT candidate_id FROM ballot_selections LIMIT 0')
+        await _assert_statement_denied(connection, 'SELECT * FROM users LIMIT 0')
+    async with role_engines['api'].connect() as connection:
+        assert not await connection.scalar(text("SELECT has_table_privilege(current_user, 'outbox_events', 'INSERT')"))
+        assert not await connection.scalar(text("SELECT has_table_privilege(current_user, 'outbox_events', 'UPDATE')"))
+        assert await connection.scalar(text("SELECT has_column_privilege(current_user, 'outbox_events', 'status', 'UPDATE')"))
+        await _assert_statement_denied(connection, "UPDATE outbox_events SET payload='{}' WHERE false")
+        await _assert_statement_denied(connection, 'INSERT INTO outbox_events DEFAULT VALUES')

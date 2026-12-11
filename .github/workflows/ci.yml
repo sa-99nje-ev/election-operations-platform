@@ -64,6 +64,8 @@ jobs:
           ELECTION_API_DB_PASSWORD: api_test_password
           ELECTION_BALLOT_DB_USER: election_ballot_test
           ELECTION_BALLOT_DB_PASSWORD: ballot_test_password
+          ELECTION_DISPATCHER_DB_USER: election_dispatcher_test
+          ELECTION_DISPATCHER_DB_PASSWORD: dispatcher_test_password
           ELECTION_WORKER_DB_USER: election_worker_test
           ELECTION_WORKER_DB_PASSWORD: worker_test_password
           ELECTION_MIGRATOR_DB_USER: election_migrator_test
@@ -102,6 +104,7 @@ jobs:
           MIGRATION_DATABASE_URL: postgresql+asyncpg://election_user:change_me@localhost:5432/election_db_test
           TEST_POSTGRES_API_ROLE_URL: postgresql+asyncpg://election_api_test:api_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_BALLOT_ROLE_URL: postgresql+asyncpg://election_ballot_test:ballot_test_password@localhost:5432/election_db_test
+          TEST_POSTGRES_DISPATCHER_ROLE_URL: postgresql+asyncpg://election_dispatcher_test:dispatcher_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_WORKER_ROLE_URL: postgresql+asyncpg://election_worker_test:worker_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_DASHBOARD_ROLE_URL: postgresql+asyncpg://election_dashboard_test:dashboard_test_password@localhost:5432/election_db_test
           TEST_POSTGRES_MIGRATOR_ROLE_URL: postgresql+asyncpg://election_migrator_test:migrator_test_password@localhost:5432/election_db_test
@@ -169,6 +172,8 @@ jobs:
           ELECTION_API_DB_PASSWORD: ci-api-password
           ELECTION_BALLOT_DB_USER: election_ballot
           ELECTION_BALLOT_DB_PASSWORD: ci-ballot-password
+          ELECTION_DISPATCHER_DB_USER: election_dispatcher
+          ELECTION_DISPATCHER_DB_PASSWORD: ci-dispatcher-password
           ELECTION_WORKER_DB_USER: election_worker
           ELECTION_WORKER_DB_PASSWORD: ci-worker-password
           ELECTION_MIGRATOR_DB_USER: election_migrator
