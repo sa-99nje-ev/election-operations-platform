@@ -72,6 +72,8 @@ def response(request, status, code, detail, headers=None):
     hdr["X-Request-ID"] = rid
     if status == 503:
         hdr["Retry-After"] = "1"
+    if status == 429:
+        hdr.setdefault("Retry-After", "60")
     if status == 401:
         hdr.setdefault("WWW-Authenticate", "Bearer")
     return JSONResponse({"error_code": code, "detail": detail, "request_id": rid}, status_code=status, headers=hdr)
@@ -94,10 +96,10 @@ def register_error_handlers(app: FastAPI):
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
         codes = {400: "bad_request", 401: "unauthenticated", 403: "forbidden", 404: "not_found",
-                 405: "method_not_allowed", 409: "conflict", 422: "validation_failed", 429: "rate_limited"}
+                 405: "method_not_allowed", 409: "conflict", 410: "retired_endpoint", 422: "validation_failed", 429: "rate_limited"}
         # The registered routes supply fixed strings; do not expose arbitrary exception detail.
         messages = {400: "Invalid request", 401: "Authentication required", 403: "Operation not permitted",
                     404: "Resource not found", 405: "Method not allowed", 409: "Operation conflicts with existing state",
-                    422: "Invalid request", 429: "Too many requests"}
+                    410: "Use election-scoped results", 422: "Invalid request", 429: "Too many requests"}
         return response(request, exc.status_code, codes.get(exc.status_code, "http_error"),
                         messages.get(exc.status_code, "Request failed"), exc.headers)

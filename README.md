@@ -581,3 +581,6 @@ GitHub: [sa-99nje-ev](https://github.com/sa-99nje-ev)
 ## Authentication security — local demonstration
 
 Opaque hashed refresh credentials rotate per use. Logout-all invalidates outstanding JWTs by token version. The combined identity-security runbook documents login lockout, distributed request limits and the partial ID-04 gate. This is not a claim of full real-world election readiness.
+
+## Synthetic election-scoped operations
+Election-scoped candidacy, provisional and frozen demonstration results, lifecycle prerequisites and cursor lists are described in [the combined runbook](docs/runbooks/phase5-combined.md). This does not provide independently certified real-election results.

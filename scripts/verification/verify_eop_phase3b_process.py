@@ -14,7 +14,7 @@ ENV.update(POSTGRES_BOOTSTRAP_USER='eop_test_admin', POSTGRES_BOOTSTRAP_PASSWORD
 for role in ('API','BALLOT','WORKER','MIGRATOR','DASHBOARD','DISPATCHER'):
     ENV[f'ELECTION_{role}_DB_USER']='eop_test_'+role.lower()
     ENV[f'ELECTION_{role}_DB_PASSWORD']=secrets.token_hex(32)
-for role in ('DISPATCHER','WORKER','HEALTHCHECK'):
+for role in ('DISPATCHER','WORKER','HEALTHCHECK','RATE_LIMIT'):
     ENV[f'REDIS_{role}_PASSWORD']=secrets.token_hex(32)
 ENV['OTEL_TRACE_RATIO']='0.0'
 SECRETS = [v for k,v in ENV.items() if ('PASSWORD' in k or k=='JWT_SECRET_KEY') and v]
@@ -50,8 +50,8 @@ def main():
     blank=EVIDENCE/'empty.env'; blank.write_text('',encoding='utf-8')
     cfgfile=EVIDENCE/'compose.json'; acl=EVIDENCE/'users.acl'
     sys.path.insert(0,str(ROOT))
-    from app.core.redis_security import render_acl
-    acl.write_text(render_acl({'eop_dispatcher':ENV['REDIS_DISPATCHER_PASSWORD'],'eop_worker':ENV['REDIS_WORKER_PASSWORD'],'eop_health':ENV['REDIS_HEALTHCHECK_PASSWORD']}),encoding='utf-8',newline='\n')
+    from app.core.redis_security import render_acl, rate_limit_acl
+    acl.write_text(render_acl({'eop_dispatcher':ENV['REDIS_DISPATCHER_PASSWORD'],'eop_worker':ENV['REDIS_WORKER_PASSWORD'],'eop_health':ENV['REDIS_HEALTHCHECK_PASSWORD']})+rate_limit_acl(ENV['REDIS_RATE_LIMIT_PASSWORD']),encoding='utf-8',newline='\n')
     base=['docker','compose','--project-directory',str(ROOT),'--env-file',str(blank),'-p',PROJECT]
     cfg=json.loads(run(base+['-f',str(ROOT/'docker-compose.yml'),'--profile','migration','config','--format','json']))
     names=('postgres','redis','api','dispatcher','worker','migration')
@@ -75,7 +75,7 @@ def main():
         if 'depends_on' in s and set(s['depends_on'])-set(names): raise RuntimeError('Unexpected external dependency')
     if 'redis' in services['api'].get('depends_on',{}) or 'queue' in services['api'].get('networks',{}):
         raise RuntimeError('API retains Redis dependency')
-    if any(k.startswith('REDIS_') for k in services['api'].get('environment',{})): raise RuntimeError('API retains Redis environment')
+    if any(k.startswith('REDIS_') and not k.startswith('REDIS_RATE_LIMIT_') for k in services['api'].get('environment',{})): raise RuntimeError('API has queue Redis credentials')
     # No explicit network names, host IP bindings, external networks or named volumes.
     networks={n:{'internal':bool(d.get('internal',False))} for n,d in cfg.get('networks',{}).items() if any(n in s.get('networks',{}) for s in services.values())}
     cfgfile.write_text(json.dumps({'services':services,'networks':networks},indent=2),encoding='utf-8')
@@ -101,6 +101,7 @@ INSERT INTO voters(id,national_id,full_name,dob,constituency_id,user_id,status) 
 INSERT INTO candidates(id,national_id,full_name,party,constituency_id) VALUES ('{q['candidate']}','candidate-{n}','Synthetic','Synthetic','{q['district']}');
 INSERT INTO polling_booths(id,booth_code,location,capacity,constituency_id,status) VALUES ('{q['booth']}','SYN-{n}','Synthetic',100,'{q['district']}','OPEN');
 INSERT INTO elections(id,name,status) VALUES ('{q['election']}','Synthetic-{n}','OPEN');
+INSERT INTO election_candidates(election_id,candidate_id,constituency_id,status) VALUES ('{q['election']}','{q['candidate']}','{q['district']}','REGISTERED');
 COMMIT;""")
         return ids
     def vote(ids):
@@ -124,7 +125,7 @@ with urllib.request.urlopen(req,timeout=15) as r:
         dc('up','-d','--wait','--wait-timeout','120','postgres',timeout=150)
         until(lambda:dc('exec','-T','postgres','sh','-c','pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1 && echo ready || true')=='ready','PostgreSQL TCP ready after bootstrap',60)
         dc('run','--rm','--no-deps','migration',timeout=240)
-        assert sql('SELECT version_num FROM alembic_version;')in ('d4e07f6a8b32', 'e5f08a7b9c43', 'f6a07b8c9d54', 'a7b04d9c8e65')
+        assert sql('SELECT version_num FROM alembic_version;')in ('d4e07f6a8b32', 'e5f08a7b9c43', 'f6a07b8c9d54', 'a7b04d9c8e65', 'b8c05e9d1f72', 'c9d06f1e2a83')
         passed('Fresh database migrated to supported M04/M08/M07/auth-security schema with runtime grants')
         # Redis has never started. Real Gunicorn/FastAPI starts and commits a synthetic vote.
         dc('up','-d','--wait','--wait-timeout','120','api',timeout=150)

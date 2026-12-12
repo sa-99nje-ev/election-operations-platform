@@ -1,4 +1,5 @@
 """Exercise a synthetic activation only in a disposable Testcontainers database."""
+from app.models.election_candidate import ElectionCandidate
 
 import asyncio
 import base64
@@ -86,6 +87,8 @@ async def exercise_synthetic_workflow(
                 Election(id=ids["election"], name="synthetic-workflow-" + marker, status="OPEN"),
             ]
         )
+        await session.flush()
+        session.add(ElectionCandidate(election_id=ids["election"],candidate_id=ids["candidate"],constituency_id=district_id,status="REGISTERED"))
         await session.commit()
 
     app = FastAPI()

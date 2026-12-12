@@ -12,7 +12,11 @@ GRANT INSERT (id, username, role, is_active, constituency_id, hashed_password, p
 GRANT UPDATE (is_active, constituency_id, hashed_password, password_hash, must_change_password, password_changed_at, token_version, failed_login_count, locked_until) ON users TO election_api_role;
 GRANT SELECT, INSERT ON refresh_tokens TO election_api_role;
 GRANT UPDATE (invalidated, revoked_at, revoked_reason, last_used_at, replaced_by_id) ON refresh_tokens TO election_api_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_windows TO election_api_role;
+-- Retained historical rate-window table. API no longer reads/writes it.
+GRANT SELECT, INSERT ON election_candidates TO election_api_role;
+GRANT UPDATE (status, withdrawn_at) ON election_candidates TO election_api_role;
+GRANT SELECT ON election_candidates TO election_ballot_role;
+GRANT SELECT, INSERT ON result_snapshots TO election_api_role;
 GRANT SELECT, INSERT ON identity_verifications TO election_api_role;
 GRANT SELECT, INSERT, UPDATE ON elections, constituencies, polling_booths, voters, candidates
     TO election_api_role;

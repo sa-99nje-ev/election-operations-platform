@@ -1,4 +1,6 @@
 from __future__ import annotations
+from datetime import datetime
+from sqlalchemy import DateTime, Index, func
 import uuid
 from datetime import date
 from typing import TYPE_CHECKING
@@ -15,7 +17,10 @@ if TYPE_CHECKING:
 
 class Voter(Base):
     __tablename__ = "voters"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now(),nullable=False)
     __table_args__ = (
+        Index("ix_voters_scope_cursor","constituency_id","created_at","id"),
+        Index("ix_voters_cursor","created_at","id"),
         UniqueConstraint("user_id", name="uq_voters_user_id"),
         CheckConstraint("status IN ('active','inactive','suspended','pending_activation')", name="ck_voter_status"),
         CheckConstraint("ballot_lock_marker = 0", name="ck_voters_ballot_lock_marker_zero"),

@@ -27,6 +27,10 @@ class Settings(RuntimeSettings):
     EOP_API_ROOT_PATH: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REDIS_RATE_LIMIT_HOST: str = "redis"
+    REDIS_RATE_LIMIT_PORT: int = 6379
+    REDIS_RATE_LIMIT_PASSWORD: SecretStr | None = None
+    CLOSE_BOOTHS_ON_CLOSE: bool = True
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     REDIS_DISPATCHER_PASSWORD: SecretStr | None = None
 
@@ -89,14 +93,14 @@ def load_runtime_settings() -> Settings | WorkerRuntimeSettings | DispatcherRunt
         return Settings()
     if role == "dispatcher":
         forbidden = ("JWT_SECRET_KEY", "SECRET_KEY", "BALLOT_DATABASE_URL", "REDIS_WORKER_PASSWORD",
-                     "DASHBOARD_ADMIN_TOKEN_SHA256")
+                     "DASHBOARD_ADMIN_TOKEN_SHA256", "REDIS_RATE_LIMIT_PASSWORD")
         if any(os.getenv(name) for name in forbidden):
             raise RuntimeError("Forbidden dispatcher environment variables")
         return DispatcherRuntimeSettings(_env_file=None)
     if role != "worker":
         raise RuntimeError("Unknown EOP_RUNTIME_ROLE")
     forbidden = ("JWT_SECRET_KEY", "SECRET_KEY", "BALLOT_DATABASE_URL", "REDIS_DISPATCHER_PASSWORD",
-                 "DASHBOARD_ADMIN_TOKEN_SHA256")
+                 "DASHBOARD_ADMIN_TOKEN_SHA256", "REDIS_RATE_LIMIT_PASSWORD")
     present = [name for name in forbidden if os.getenv(name)]
     if present:
         raise RuntimeError("Forbidden worker environment variables: " + ", ".join(present))

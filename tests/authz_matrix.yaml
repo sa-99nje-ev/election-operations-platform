@@ -2,27 +2,37 @@
   "GET /health": {
     "allow": [],
     "public": true,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /auth/login": {
     "allow": [],
     "public": true,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /auth/activate": {
     "allow": [],
     "public": true,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "POST /auth/refresh": {
     "allow": [],
     "public": true,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /auth/logout": {
     "allow": [],
     "public": true,
-    "scope": "none"
+    "scope": "none",
+    "success": 204,
+    "outside_denied": []
   },
   "POST /auth/logout-all": {
     "allow": [
@@ -33,7 +43,9 @@
       "Voter"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 204,
+    "outside_denied": []
   },
   "POST /users/me/password": {
     "allow": [
@@ -42,70 +54,90 @@
       "Candidate"
     ],
     "public": false,
-    "scope": "self"
+    "scope": "self",
+    "success": 204,
+    "outside_denied": []
   },
   "GET /users": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /users": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "PATCH /users/{user_id}": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /users/{user_id}/password-reset": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "GET /outbox": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "GET /outbox/summary": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /outbox/requeue-failed": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /outbox/{event_id}/requeue": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /constituencies/": {
     "allow": [
       "Admin"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "POST /elections": {
     "allow": [
@@ -113,7 +145,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "POST /elections/{election_id}/status": {
     "allow": [
@@ -121,7 +155,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /candidates/": {
     "allow": [
@@ -129,7 +165,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "GET /results/overall": {
     "allow": [
@@ -137,7 +175,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 410,
+    "outside_denied": []
   },
   "GET /results/constituency/{constituency_id}": {
     "allow": [
@@ -145,7 +185,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 410,
+    "outside_denied": []
   },
   "GET /audit/verify": {
     "allow": [
@@ -153,7 +195,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "GET /audit/checkpoints/{sequence}/proof": {
     "allow": [
@@ -161,7 +205,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /voters/{voter_id}/activation-approvals": {
     "allow": [
@@ -169,7 +215,9 @@
       "Election_Officer"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 201,
+    "outside_denied": []
   },
   "POST /booths/": {
     "allow": [
@@ -178,7 +226,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 201,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "GET /booths/{booth_id}": {
     "allow": [
@@ -187,7 +239,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 200,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "POST /booths/{booth_id}/status": {
     "allow": [
@@ -196,7 +252,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 200,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "POST /voters/": {
     "allow": [
@@ -205,7 +265,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 201,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "PATCH /voters/{voter_id}/status": {
     "allow": [
@@ -214,7 +278,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 200,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "POST /voters/{voter_id}/identity-verifications": {
     "allow": [
@@ -223,7 +291,11 @@
       "Polling_Officer"
     ],
     "public": false,
-    "scope": "polling officer constituency"
+    "scope": "polling officer constituency",
+    "success": 201,
+    "outside_denied": [
+      "Polling_Officer"
+    ]
   },
   "GET /voters/{voter_id}": {
     "allow": [
@@ -233,7 +305,12 @@
       "Voter"
     ],
     "public": false,
-    "scope": "polling officer constituency or voter self"
+    "scope": "polling officer constituency or voter self",
+    "success": 200,
+    "outside_denied": [
+      "Polling_Officer",
+      "Voter"
+    ]
   },
   "GET /elections/{election_id}": {
     "allow": [
@@ -244,7 +321,9 @@
       "Voter"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "GET /constituencies/{constituency_id}": {
     "allow": [
@@ -255,7 +334,9 @@
       "Voter"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "GET /candidates/{candidate_id}": {
     "allow": [
@@ -266,13 +347,138 @@
       "Voter"
     ],
     "public": false,
-    "scope": "none"
+    "scope": "none",
+    "success": 200,
+    "outside_denied": []
   },
   "POST /vote/cast": {
     "allow": [
       "Voter"
     ],
     "public": false,
-    "scope": "bound voter"
+    "scope": "bound voter",
+    "success": 200,
+    "outside_denied": [
+      "Voter"
+    ]
+  },
+  "POST /elections/{election_id}/candidates": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none",
+    "outside_denied": [],
+    "success": 201
+  },
+  "DELETE /elections/{election_id}/candidates/{candidate_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none",
+    "outside_denied": [],
+    "success": 200
+  },
+  "GET /elections/{election_id}/candidates": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "polling officer constituency",
+    "outside_denied": [
+      "Polling_Officer"
+    ],
+    "success": 200
+  },
+  "GET /elections/{election_id}/results": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "certified vs provisional",
+    "outside_denied": [
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "success": 200
+  },
+  "GET /elections/{election_id}/results/final": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "certified snapshot only",
+    "outside_denied": [],
+    "success": 200
+  },
+  "GET /elections": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "none",
+    "outside_denied": [],
+    "success": 200
+  },
+  "GET /booths": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency",
+    "outside_denied": [
+      "Polling_Officer"
+    ],
+    "success": 200
+  },
+  "GET /voters": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency",
+    "outside_denied": [
+      "Polling_Officer"
+    ],
+    "success": 200
+  },
+  "GET /candidates": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "polling officer constituency",
+    "outside_denied": [
+      "Polling_Officer"
+    ],
+    "success": 200
   }
 }

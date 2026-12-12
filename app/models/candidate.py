@@ -1,4 +1,6 @@
 from __future__ import annotations
+from datetime import datetime
+from sqlalchemy import DateTime, UniqueConstraint, Index, func
 import uuid
 from typing import TYPE_CHECKING
 from sqlalchemy import String, ForeignKey
@@ -14,6 +16,8 @@ if TYPE_CHECKING:
 
 class Candidate(Base):
     __tablename__ = "candidates"
+    __table_args__ = (UniqueConstraint("id","constituency_id",name="uq_candidate_id_constituency"),Index("ix_candidates_scope_cursor","constituency_id","created_at","id"),Index("ix_candidates_cursor","created_at","id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now(),nullable=False)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     national_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)

@@ -27,6 +27,8 @@ from app.models.voting_record import VotingRecord
 from app.models.ballot_selection import BallotSelection
 from app.models.identity_verification import IdentityVerification
 from app.models.election import Election
+from app.models.election_candidate import ElectionCandidate
+from app.models.result_snapshot import ResultSnapshot
 from app.models.audit_log import AuditLog
 from app.models.refresh_token import RefreshToken
 from app.models.outbox_event import OutboxEvent
@@ -45,6 +47,8 @@ __all__ = [
     "BallotSelection",
     "IdentityVerification",
     "Election",
+    "ElectionCandidate",
+    "ResultSnapshot",
     "AuditLog",
     "RefreshToken",
     "OutboxEvent",

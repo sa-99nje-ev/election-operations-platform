@@ -82,6 +82,7 @@ def _validated_leaf_hashes(entries: Sequence[AuditLog]) -> list[bytes]:
             ip_address=entry.ip_address,
             previous_hash=entry.previous_hash,
             created_at=entry.created_at,
+            hash_version=getattr(entry,"hash_version",1) or 1, details=getattr(entry,"details",None),
         )
         if entry.entry_hash != expected_hash:
             raise ValueError("Audit entry hash mismatch")

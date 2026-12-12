@@ -1,3 +1,4 @@
+from app.models.election_candidate import ElectionCandidate
 import uuid
 from datetime import date
 
@@ -82,6 +83,8 @@ async def test_vote_rejected_when_election_is_not_open(election_service_session)
     )
 
     session.add_all([admin, constituency, voter, candidate, booth, election])
+    await session.flush()
+    session.add_all([ElectionCandidate(election_id=election.id,candidate_id=c.id,constituency_id=constituency.id,status="REGISTERED") for c in [candidate]])
     await session.commit()
 
     service = VotingService(
@@ -150,6 +153,8 @@ async def test_vote_accepts_only_when_election_is_open(election_service_session)
     )
 
     session.add_all([admin, constituency, voter, candidate, booth, election])
+    await session.flush()
+    session.add_all([ElectionCandidate(election_id=election.id,candidate_id=c.id,constituency_id=constituency.id,status="REGISTERED") for c in [candidate]])
     await session.commit()
 
     service = VotingService(

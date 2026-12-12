@@ -1,4 +1,5 @@
 from __future__ import annotations
+from sqlalchemy import ForeignKey, Index
 
 import uuid
 from datetime import datetime
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 class Election(Base):
     __tablename__ = "elections"
     __table_args__ = (
+        Index("ix_elections_cursor","created_at","id"),
+        CheckConstraint("(status='CERTIFIED' AND certified_at IS NOT NULL AND certified_by IS NOT NULL) OR (status<>'CERTIFIED' AND certified_at IS NULL AND certified_by IS NULL)",name="ck_elections_certification_state"),
         CheckConstraint("ballot_lock_marker = 0", name="ck_elections_ballot_lock_marker"),
         CheckConstraint("status IN ('DRAFT','SCHEDULED','OPEN','CLOSED','CERTIFIED')", name="ck_election_status"),
     )
@@ -35,5 +38,8 @@ class Election(Base):
         nullable=False,
     )
     ballot_lock_marker: Mapped[int] = mapped_column(SmallInteger(), default=0, server_default="0", nullable=False)
+
+    certified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),nullable=True)
+    certified_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),ForeignKey("users.id",name="fk_elections_certified_by",ondelete="RESTRICT"),nullable=True)
 
     voting_records: Mapped[list["VotingRecord"]] = relationship("VotingRecord", back_populates="election")

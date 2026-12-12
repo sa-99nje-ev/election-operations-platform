@@ -86,7 +86,7 @@ def test_full_alembic_upgrade_in_isolated_postgres_schema(monkeypatch):
             "audit_chain_state",
             "audit_checkpoints",
         }.issubset(table_names)
-        assert revision == "a7b04d9c8e65"
+        assert revision == "c9d06f1e2a83"
         assert "constituency_id" in user_columns
         assert [row.sequence_number for row in audit_rows] == [1, 2]
         assert audit_rows[0].previous_hash is None
@@ -211,6 +211,8 @@ def _phase2b_seed(engine, schema, null_election=False, second=False, canonical=F
         conn.execute(text("INSERT INTO candidates (id,national_id,full_name,party,constituency_id) VALUES (:candidate,:nid,'Synthetic','Test',:district)"), dict(ids,nid=str(ids['candidate'])))
         conn.execute(text("INSERT INTO polling_booths (id,booth_code,location,capacity,constituency_id,status) VALUES (:booth,:code,'Test',100,:district,'OPEN')"), dict(ids,code=ids['booth'].hex[:16]))
         conn.execute(text("INSERT INTO elections (id,name,status) VALUES (:election,:name,'OPEN')"), dict(ids,name=str(ids['election'])))
+        if conn.scalar(text("SELECT to_regclass('election_candidates')")) is not None:
+            conn.execute(text("INSERT INTO election_candidates(election_id,candidate_id,constituency_id,status) VALUES (:election,:candidate,:district,'REGISTERED')"),ids)
         conn.execute(text("INSERT INTO voting_records (id,voter_id,candidate_id,booth_id,polling_booth_id,election_id,idempotency_key,status) VALUES (:vote,:voter,:candidate,:booth,:booth,:election,'migration-shared-key','COMMITTED')"), dict(ids,election=None if null_election else ids['election']))
     return ids
 
@@ -248,7 +250,7 @@ def test_phase2b_migration_roundtrip_and_storage_constraints(monkeypatch):
         with engine.begin() as conn:
             conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
             assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 1
-            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'a7b04d9c8e65'
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'c9d06f1e2a83'
 
 
 def test_phase2b_invalid_legacy_data_blocks_upgrade(monkeypatch):

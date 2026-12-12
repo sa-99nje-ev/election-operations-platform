@@ -1,4 +1,6 @@
 from __future__ import annotations
+from datetime import datetime
+from sqlalchemy import DateTime, Index, func
 import uuid
 from typing import TYPE_CHECKING
 from sqlalchemy import String, Integer, ForeignKey, CheckConstraint, SmallInteger
@@ -13,7 +15,10 @@ if TYPE_CHECKING:
 
 class PollingBooth(Base):
     __tablename__ = "polling_booths"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now(),nullable=False)
     __table_args__ = (
+        Index("ix_polling_booths_scope_cursor","constituency_id","created_at","id"),
+        Index("ix_polling_booths_cursor","created_at","id"),
         CheckConstraint("ballot_lock_marker = 0", name="ck_polling_booths_ballot_lock_marker"),
         CheckConstraint("status IN ('OPEN','CLOSED')", name="ck_booth_status"),
         CheckConstraint("capacity BETWEEN 1 AND 10000", name="ck_booth_capacity"),

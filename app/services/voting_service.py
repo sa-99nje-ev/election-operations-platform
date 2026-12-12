@@ -1,6 +1,8 @@
 """
 Voting Service - validates business rules and persists accepted ballots atomically.
 """
+from app.models.election_candidate import ElectionCandidate
+from sqlalchemy import select
 
 import hashlib
 import json
@@ -113,6 +115,9 @@ class VotingService:
                 raise CandidateNotFoundError("Candidate not found")
             if voter.constituency_id != candidate.constituency_id:
                 raise CandidateNotInConstituencyError("Candidate is not in voter's constituency")
+            eligible = await self.session.scalar(select(ElectionCandidate.candidate_id).where(ElectionCandidate.election_id==election_id,ElectionCandidate.candidate_id==candidate_id,ElectionCandidate.constituency_id==voter.constituency_id,ElectionCandidate.status=="REGISTERED"))
+            if eligible is None:
+                raise CandidateNotInConstituencyError("Candidate is not registered for this election")
             booth = await self.booth_repo.get_by_id_for_update(booth_id)
             if not booth:
                 raise BoothNotFoundError("Polling booth not found")

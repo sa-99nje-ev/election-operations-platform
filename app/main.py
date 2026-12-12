@@ -1,3 +1,4 @@
+from app.core.rate_limit import limiter
 
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -28,6 +29,7 @@ app = FastAPI(
     description="Election Operations Platform API",
     root_path=settings.EOP_API_ROOT_PATH,
 )
+app.state.limiter = limiter
 app.add_middleware(HttpSecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
 

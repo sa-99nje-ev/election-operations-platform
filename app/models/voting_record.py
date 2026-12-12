@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 class VotingRecord(Base):
     __tablename__ = "voting_records"
     __table_args__ = (
+        sa.ForeignKeyConstraint(["election_id","candidate_id"],["election_candidates.election_id","election_candidates.candidate_id"],name="fk_vote_election_candidate",ondelete="RESTRICT"),
+        sa.Index("ix_vote_election_candidate","election_id","candidate_id"),
         sa.UniqueConstraint("voter_id", "election_id", name="uq_voting_records_voter_election"),
         sa.UniqueConstraint("voter_id", "idempotency_key", name="uq_voting_records_voter_idempotency"),
         sa.CheckConstraint("polling_booth_id IS NOT NULL AND polling_booth_id = booth_id", name="ck_vote_booth_agreement"),

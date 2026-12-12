@@ -19,22 +19,11 @@ from app.utils.exceptions import InvalidTransitionError
 )
 @settings(max_examples=25, derandomize=True, deadline=None)
 def test_lifecycle_rejects_disallowed_transitions(current, requested):
-    class Repo:
-        async def get_by_id_for_update(self, _):
-            return SimpleNamespace(status=current, started_at=None, ended_at=None)
-
-    class Session:
-        async def commit(self):
-            return None
-
-    service = ElectionService(Session(), Repo())
-    actor = SimpleNamespace(role="ADMIN")
-    if requested in service._allowed_transitions()[current]:
-        result = asyncio.run(service.transition_status("synthetic", requested, actor))
-        assert result.status == requested
+    if requested in ElectionService._allowed_transitions()[current]:
+        ElectionService.validate_transition(current,requested)
     else:
         with pytest.raises(InvalidTransitionError):
-            asyncio.run(service.transition_status("synthetic", requested, actor))
+            ElectionService.validate_transition(current,requested)
 
 
 schema = schemathesis.openapi.from_dict(app.openapi())

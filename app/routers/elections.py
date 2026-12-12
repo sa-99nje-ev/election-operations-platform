@@ -1,3 +1,10 @@
+from fastapi import Query
+from sqlalchemy import select
+from app.models.election import Election
+from app.models.candidate import Candidate
+from app.models.election_candidate import ElectionCandidate as EC
+from app.services import election_operations as ops
+from app.services.listing import page, scope_for
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -63,3 +70,45 @@ async def update_election_status(
     service = ServiceFactory.get_election_service(db)
     election = await service.transition_status(election_id, payload.status.value, actor=current_user)
     return {"id": str(election.id), "name": election.name, "status": election.status}
+
+class CandidacyRequest(StrictModel):
+    candidate_id: UUID
+
+
+@router.post('/{election_id}/candidates',status_code=201)
+async def register_for_election(election_id: UUID,payload: CandidacyRequest,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('candidate.register'))):
+    return await ops.register(db,election_id,payload.candidate_id,actor)
+
+
+@router.delete('/{election_id}/candidates/{candidate_id}')
+async def withdraw_from_election(election_id: UUID,candidate_id: UUID,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('candidate.register'))):
+    return await ops.withdraw(db,election_id,candidate_id,actor)
+
+
+@router.get('/{election_id}/candidates')
+async def election_candidates(election_id: UUID,constituency_id: UUID|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('candidate.read'))):
+    if await db.get(Election,election_id) is None:
+        raise HTTPException(404,'Election not found')
+    scope=scope_for(actor,constituency_id)
+    stmt=select(EC,Candidate.full_name,Candidate.party).join(Candidate,Candidate.id==EC.candidate_id).where(EC.election_id==election_id)
+    if scope is not None:
+        stmt=stmt.where(EC.constituency_id==scope)
+    if actor.role.upper() not in {'ADMIN','ELECTION_OFFICER'}:
+        stmt=stmt.where(EC.status=='REGISTERED')
+    rows=(await db.execute(stmt.order_by(EC.candidate_id))).all()
+    return [{'candidate_id':str(row[0].candidate_id),'constituency_id':str(row[0].constituency_id),'status':row[0].status,'candidate_name':row[1],'party':row[2]} for row in rows]
+
+
+@router.get('/{election_id}/results')
+async def election_results(election_id: UUID,constituency_id: UUID|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('election.read'))):
+    return await ops.read_results(db,election_id,actor,constituency_id)
+
+
+@router.get('/{election_id}/results/final')
+async def final_results(election_id: UUID,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('election.read'))):
+    return await ops.snapshot(db,election_id)
+
+
+@router.get('')
+async def list_elections(status: ElectionStatus|None=None,limit: int=Query(50,ge=1,le=100),cursor: str|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('election.read'))):
+    return await page(db,Election,actor,limit,cursor,status=status.value if status else None,serialize=lambda r:{'id':str(r.id),'name':r.name,'status':r.status,'created_at':r.created_at})

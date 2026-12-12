@@ -47,6 +47,8 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         ip_address: Optional[str],
         previous_hash: Optional[str],
         created_at: datetime,
+        hash_version: int = 1,
+        details: str | None = None,
     ) -> str:
         payload = {
             "id": str(entry_id),
@@ -63,6 +65,10 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                 else created_at.astimezone(timezone.utc)
             ).isoformat(timespec="microseconds"),
         }
+        if hash_version == 2 and details is not None:
+            payload.update(hash_version=2, details=details)
+        elif hash_version != 1 or details is not None:
+            raise ValueError("Unsupported audit hash version")
         digest = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(digest.encode("utf-8")).hexdigest()
 
@@ -73,6 +79,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         target_id: Optional[uuid.UUID],
         outcome: str,
         ip_address: Optional[str] = None,
+        details: dict | None = None,
     ) -> AuditLog:
         """
         Create a new audit log entry.
@@ -105,6 +112,8 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         sequence_number = state.next_sequence
         previous_hash = state.latest_hash
         created_at = datetime.now(timezone.utc)
+        version = 2 if details is not None else 1
+        details_json = json.dumps(details, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) if details is not None else None
         entry_hash = self._compute_entry_hash(
             entry_id=entry_id,
             sequence_number=sequence_number,
@@ -115,6 +124,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
             ip_address=ip_address,
             previous_hash=previous_hash,
             created_at=created_at,
+            hash_version=version, details=details_json,
         )
 
         audit_log = AuditLog(
@@ -128,6 +138,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
             previous_hash=previous_hash,
             entry_hash=entry_hash,
             created_at=created_at,
+            hash_version=version, details=details_json,
         )
 
         self.session.add(audit_log)
@@ -165,6 +176,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                 ip_address=entry.ip_address,
                 previous_hash=entry.previous_hash,
                 created_at=entry.created_at,
+                hash_version=entry.hash_version or 1, details=entry.details,
             )
             if entry.entry_hash != expected_hash:
                 return {
@@ -211,6 +223,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                 ip_address=entry.ip_address,
                 previous_hash=entry.previous_hash,
                 created_at=entry.created_at,
+                hash_version=entry.hash_version or 1, details=entry.details,
             )
             if entry.entry_hash != expected_hash:
                 return {

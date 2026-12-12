@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from app.core.redis_security import USERS, render_acl  # noqa: E402
+from app.core.redis_security import USERS, render_acl, rate_limit_acl  # noqa: E402
 
 NAMES = ("REDIS_DISPATCHER_PASSWORD", "REDIS_WORKER_PASSWORD", "REDIS_HEALTHCHECK_PASSWORD")
 
@@ -26,7 +26,7 @@ def main():
     cfg = dotenv_values(path)
     additions = []
     passwords = {}
-    for user, name in zip(USERS, NAMES, strict=True):
+    for user, name in zip((*USERS,"ratelimit"), (*NAMES,"REDIS_RATE_LIMIT_PASSWORD"), strict=True):
         matches = re.findall(rf"(?m)^\s*(?:export\s+)?{name}\s*=.*$", content)
         if len(matches) > 1:
             raise SystemExit(f"Duplicate {name}; review .env without sharing secrets")
@@ -39,7 +39,9 @@ def main():
         if os.getenv(name) not in (None, value):
             raise SystemExit(f"Conflicting process environment variable {name}")
         passwords[user] = value
-    acl = render_acl(passwords)
+    if len(set(passwords.values())) != len(passwords):
+        raise SystemExit("Redis credentials must be distinct")
+    acl = render_acl({user:passwords[user] for user in USERS}) + rate_limit_acl(passwords["ratelimit"])
     if additions:
         with path.open("a", encoding="utf-8") as stream:
             stream.write("\n# Redis ACL credentials (local only)\n" + "\n".join(additions) + "\n")

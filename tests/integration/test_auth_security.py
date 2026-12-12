@@ -106,12 +106,12 @@ async def test_refresh_expiry_and_account_reset(users_env):
 
 
 @pytest.mark.asyncio
-async def test_login_lockout_and_uniform_errors(users_env):
+async def test_login_lockout_and_uniform_errors(users_env,monkeypatch):
     client,admin,owner,*_=users_env
     user,password=await staff(users_env)
     # Fixture uses several successful logins. Lockout is tested below the IP cap by a fresh bucket.
-    with owner.begin() as conn:
-        conn.execute(text('DELETE FROM auth_rate_windows'))
+    from app.core import rate_limit
+    monkeypatch.setattr(rate_limit,'_test_namespace',uuid4().hex)
     replies=await asyncio.gather(*(client.post('/auth/login',data={'username':user['username'],'password':'incorrect'}) for _ in range(5)))
     assert all(x.status_code==401 for x in replies)
     locked=await client.post('/auth/login',data={'username':user['username'],'password':password})
@@ -128,29 +128,15 @@ async def test_login_lockout_and_uniform_errors(users_env):
 
 
 @pytest.mark.asyncio
-async def test_shared_rate_limit_and_retry_after(users_env):
-    client,_,owner,api,*_=users_env
-    from app.config.settings import settings
-    import hmac
-    # ASGITransport default client is 127.0.0.1. Seed both adjacent windows so
-    # a clock boundary cannot turn the expected denied request into a false failure.
-    key=hmac.new(settings.JWT_SECRET_KEY.encode(),b'login:127.0.0.1',hashlib.sha256).hexdigest()
-    with owner.begin() as conn:
-        start=int(conn.scalar(text('SELECT floor(extract(epoch FROM clock_timestamp())/60)::bigint*60')))
-        for t in (start,start+60):
-            conn.execute(text('INSERT INTO auth_rate_windows(bucket,window_start,hits) VALUES (:key,:t,10) ON CONFLICT(bucket,window_start) DO UPDATE SET hits=10'),{'key':key,'t':t})
-    r=await client.post('/auth/login',data={'username':'synthetic-missing','password':'incorrect'})
-    assert r.status_code==429 and r.headers['Retry-After']=='60'
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-    from app.core.rate_limit import enforce
-    factory=async_sessionmaker(api,expire_on_commit=False)
-    async def hit():
-        async with factory() as db:
-            await enforce(db,'test',key,100)
-    await asyncio.gather(*(hit() for _ in range(12)))
-    target=hmac.new(settings.JWT_SECRET_KEY.encode(),('test:'+key).encode(),hashlib.sha256).hexdigest()
-    with owner.connect() as conn:
-        assert conn.scalar(text('SELECT sum(hits) FROM auth_rate_windows WHERE bucket=:key'),{'key':target})==12
+async def test_shared_rate_limit_and_retry_after(users_env,monkeypatch):
+    from app.core import rate_limit
+    client,*_=users_env
+    monkeypatch.setattr(rate_limit,'_test_namespace',uuid4().hex)
+    replies=[]
+    for _ in range(11):
+        replies.append(await client.post('/auth/login',data={'username':'synthetic-missing','password':'incorrect'}))
+    assert all(r.status_code==401 for r in replies[:10])
+    assert replies[10].status_code==429 and replies[10].headers['Retry-After']=='60'
 
 
 @pytest.mark.asyncio

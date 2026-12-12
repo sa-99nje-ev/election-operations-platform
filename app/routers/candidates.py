@@ -1,3 +1,5 @@
+from fastapi import Query
+from app.services.listing import page, scope_for
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -36,3 +38,7 @@ async def get_candidate(
     if current_user.role.upper() in PERMISSIONS["candidate.register"]:
         return CandidateAdmin.model_validate(candidate)
     return CandidatePublic.model_validate(candidate)
+
+@router.get('')
+async def list_candidates(constituency_id: uuid.UUID|None=None,limit: int=Query(50,ge=1,le=100),cursor: str|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('candidate.read'))):
+    return await page(db,Candidate,actor,limit,cursor,scope=scope_for(actor,constituency_id),serialize=lambda row:CandidatePublic.model_validate(row).model_dump(mode='json'))

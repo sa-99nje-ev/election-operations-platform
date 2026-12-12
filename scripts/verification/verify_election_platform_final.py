@@ -24,7 +24,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
-EXPECTED_HEAD = "d4e07f6a8b32"
+EXPECTED_HEAD = "c9d06f1e2a83"
 ROLES = ("API", "BALLOT", "WORKER", "DASHBOARD", "MIGRATOR", "DISPATCHER")
 ROOT = Path.cwd()
 

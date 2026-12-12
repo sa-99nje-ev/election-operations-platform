@@ -1,3 +1,5 @@
+from fastapi import Query
+from app.services.listing import page, scope_for
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -58,3 +60,7 @@ async def update_booth_status(
     service = ServiceFactory.get_polling_booth_service(db)
     booth = await service.set_status_for_voting(booth_id, payload.status.value, actor=current_user)
     return booth
+
+@router.get('')
+async def list_booths(constituency_id: UUID|None=None,status: BoothStatus|None=None,limit: int=Query(50,ge=1,le=100),cursor: str|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('booth.read'))):
+    return await page(db,PollingBooth,actor,limit,cursor,scope=scope_for(actor,constituency_id),status=status.value if status else None,serialize=lambda row:BoothResponse.model_validate(row).model_dump(mode='json'))

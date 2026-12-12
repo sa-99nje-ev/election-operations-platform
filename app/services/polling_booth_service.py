@@ -1,6 +1,7 @@
 """
 Polling booth management service handling booth code validation, capacity, and status changes.
 """
+from app.services.election_operations import lifecycle_guard
 
 import uuid
 from typing import Optional, List, Dict, Any
@@ -43,6 +44,7 @@ class PollingBoothService:
         authorize_role(actor, "booth.manage")
         if status not in {BoothStatus.OPEN.value, BoothStatus.CLOSED.value}:
             raise ValidationError("Unsupported polling booth status")
+        await lifecycle_guard(self.session)
         booth = await self.booth_repo.get_by_id_for_update(booth_id)
         if not booth:
             raise BoothNotFoundError(f"Booth '{booth_id}' not found")
@@ -60,6 +62,7 @@ class PollingBoothService:
         actor: User,
     ) -> PollingBooth:
         authorize_action(actor, "booth.manage", constituency_id)
+        await lifecycle_guard(self.session)
         if capacity < CONFIG.MIN_BOOTH_CAPACITY or capacity > CONFIG.MAX_BOOTH_CAPACITY:
             raise BoothCapacityExceededError(
                 f"Polling booth capacity must be between {CONFIG.MIN_BOOTH_CAPACITY} and {CONFIG.MAX_BOOTH_CAPACITY}"

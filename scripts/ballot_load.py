@@ -1,4 +1,5 @@
 """Isolated PostgreSQL 17 ballot load test. Set ELECTION_LOAD_TEST=true."""
+from app.models.election_candidate import ElectionCandidate
 
 import argparse
 import asyncio
@@ -136,6 +137,8 @@ async def workloads(admin_url, cluster, port, marker, args):
                         status="active",
                     )
                 )
+            await session.flush()
+            session.add(ElectionCandidate(election_id=ids["election"],candidate_id=ids["candidate"],constituency_id=ids["district"],status="REGISTERED"))
             await session.commit()
         return ids, identities, password
 

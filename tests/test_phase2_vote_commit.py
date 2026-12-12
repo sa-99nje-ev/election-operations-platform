@@ -1,3 +1,4 @@
+from app.models.election_candidate import ElectionCandidate
 import uuid
 from datetime import date
 
@@ -82,6 +83,8 @@ async def test_submit_vote_commits_once_and_replays_idempotently(vote_service_se
     )
 
     session.add_all([admin, constituency, voter, candidate, booth, election])
+    await session.flush()
+    session.add_all([ElectionCandidate(election_id=election.id,candidate_id=c.id,constituency_id=constituency.id,status="REGISTERED") for c in [candidate]])
     await session.commit()
 
     service = VotingService(
@@ -187,6 +190,8 @@ async def test_duplicate_idempotency_key_rejected_with_conflicting_payload(vote_
     )
 
     session.add_all([admin, constituency, voter, candidate_a, candidate_b, booth, election])
+    await session.flush()
+    session.add_all([ElectionCandidate(election_id=election.id,candidate_id=c.id,constituency_id=constituency.id,status="REGISTERED") for c in [candidate_a, candidate_b]])
     await session.commit()
 
     service = VotingService(

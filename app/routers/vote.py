@@ -1,4 +1,5 @@
 """FastAPI voting router with authoritative database acceptance and idempotent replay handling."""
+from fastapi import Request
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, UUID4
@@ -6,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_ballot_db
 from app.api.deps import get_current_user
-from app.core.rate_limit import ballot_limit
+from app.core.rate_limit import limiter, voter_key, prepare_ballot_limit
 from app.models.user import User
 from app.models.voter import Voter
 from app.services.factories import ServiceFactory
@@ -48,8 +49,10 @@ class VoteResponse(BaseModel):
     replayed: bool = False
 
 
-@router.post("/cast", response_model=VoteResponse, status_code=status.HTTP_200_OK, dependencies=[Depends(ballot_limit)])
+@router.post("/cast", response_model=VoteResponse, status_code=status.HTTP_200_OK, dependencies=[Depends(prepare_ballot_limit)])
+@limiter.limit("10/minute",key_func=voter_key)
 async def cast_vote(
+    request: Request,
     payload: VoteRequest,
     db: AsyncSession = Depends(get_ballot_db),
     current_user: User = Depends(get_current_user),

@@ -1,45 +1,67 @@
-"""Shared PostgreSQL fixed-window request limits (synthetic local deployment)."""
+"""SlowAPI fixed-window Redis limits, with a separate ACL identity and fail-open storage outage policy."""
 import hashlib
 import hmac
-from fastapi import Depends, HTTPException, Request
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+import os
+from urllib.parse import quote
+from fastapi import Depends, Request
+from slowapi import Limiter
 from app.api.deps import get_current_user
 from app.config.settings import require_api_settings
-from app.database import get_db
 from app.models.user import User
 
 settings = require_api_settings()
+_test_namespace = ''  # Tests replace this per case, never runtime configuration.
 
 
-async def enforce(db, kind, identity, limit):
-    # Local legacy unit tests run against SQLite; PostgreSQL integration tests
-    # exercise the actual distributed implementation. No production bypass.
-    if db.get_bind().dialect.name != 'postgresql':
-        if settings.ENVIRONMENT == 'testing':
-            return
-        raise RuntimeError('PostgreSQL limiter required')
-    bucket=hmac.new(settings.JWT_SECRET_KEY.encode(),(kind+':'+identity).encode(),hashlib.sha256).hexdigest()
-    # Database clock, fixed 60-second window; commit counters even for rejected requests.
-    start=int(await db.scalar(text('SELECT floor(extract(epoch FROM clock_timestamp()) / 60)::bigint * 60')))
-    hits=await db.scalar(text('''INSERT INTO auth_rate_windows(bucket,window_start,hits) VALUES (:key,:start,1)
-      ON CONFLICT (bucket,window_start) DO UPDATE SET hits=LEAST(auth_rate_windows.hits+1,:cap)
-      RETURNING hits'''),{'key':bucket,'start':start,'cap':limit+1})
-    # Bounded cleanup; no deletion of active windows or user records.
-    await db.execute(text('''DELETE FROM auth_rate_windows WHERE (bucket,window_start) IN
-       (SELECT bucket,window_start FROM auth_rate_windows WHERE window_start < :cut ORDER BY window_start LIMIT 100 FOR UPDATE SKIP LOCKED)'''),{'cut':start-120})
-    await db.commit()
-    if hits>limit:
-        raise HTTPException(429,'Too many requests',headers={'Retry-After':'60'})
+def _identity(kind, value):
+    return hmac.new(settings.JWT_SECRET_KEY.encode(),f'{_test_namespace}:{kind}:{value}'.encode(),hashlib.sha256).hexdigest()
 
 
-def ip_limit(kind, limit):
-    async def dependency(request: Request, db: AsyncSession=Depends(get_db)):
-        # Use the ASGI peer, not a caller-controlled header. Gunicorn/Caddy trust boundary stays intact.
-        await enforce(db,kind,request.client.host if request.client else 'unknown',limit)
-    return dependency
+def client_ip(request: Request):
+    # ASGI peer after the existing trusted-proxy boundary, not raw caller headers.
+    return _identity('ip',request.client.host if request.client else 'unknown')
 
 
-async def ballot_limit(db: AsyncSession=Depends(get_db), actor: User=Depends(get_current_user)):
-    # No ballot selection or request body is used as the limiter identity.
-    await enforce(db,'ballot',str(actor.id),10)
+def voter_key(request: Request):
+    return _identity('account',str(request.state.rate_limit_actor))
+
+
+async def prepare_ballot_limit(request: Request, actor: User=Depends(get_current_user)):
+    request.state.rate_limit_actor=actor.id
+
+
+class OutageSafeLimiter(Limiter):
+    """Compatibility with pinned SlowAPI 0.1.10's decorator response path.
+
+    When storage fails, SlowAPI's configured swallow_errors policy can return
+    before assigning view_rate_limit. The decorator still reads that attribute
+    even when headers are disabled. Initialize it per request before delegating.
+    This does not catch or suppress RateLimitExceeded, alter storage, or change
+    any rate-limit configuration. The parent remains responsible for enforcement.
+    Recheck this private-hook compatibility when upgrading SlowAPI.
+    """
+
+    def _check_request_limit(self, request, endpoint_func, in_middleware=True):
+        request.state.view_rate_limit = None
+        return super()._check_request_limit(request, endpoint_func, in_middleware)
+
+
+def make_limiter(uri):
+    options={'key_prefix':'LIMITER','socket_connect_timeout':0.25,'socket_timeout':0.25,'retry_on_timeout':False} if uri.startswith('redis://') else {}
+    return OutageSafeLimiter(key_func=client_ip,storage_uri=uri,storage_options=options,strategy='fixed-window',key_prefix='eop-v1',headers_enabled=False,swallow_errors=True,in_memory_fallback_enabled=False)
+
+
+def storage_uri():
+    if settings.ENVIRONMENT=='testing':
+        # CI and isolated integration tests use a local in-process limiter by default.
+        # The dedicated Redis integration test exercises this same factory with real ACLs.
+        return 'memory://'
+    secret=settings.REDIS_RATE_LIMIT_PASSWORD
+    if not secret or not secret.get_secret_value():
+        if settings.ENVIRONMENT in ('production','staging'):
+            raise RuntimeError('Rate-limit Redis credentials required')
+        return 'memory://'
+    return f'redis://ratelimit:{quote(secret.get_secret_value(),safe="")}@{settings.REDIS_RATE_LIMIT_HOST}:{settings.REDIS_RATE_LIMIT_PORT}/0'
+
+
+limiter=make_limiter(storage_uri())

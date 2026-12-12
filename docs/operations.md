@@ -28,3 +28,5 @@ The current source supersedes the historical M08-only rollout above. Use [Phase 
 ## Phase 4D authentication security
 
 See [combined identity security runbook](runbooks/phase4d-auth-security.md) for the current schema, token lifecycle, shared PostgreSQL abuse limits and route matrix scope. The earlier M07/M08 rollout notes are historical. Require 284 tests and zero skips/failures before combined deployment.
+
+See [combined Phase 5 runbook](runbooks/phase5-combined.md). Before deploying, initialize the dedicated limiter ACL, complete the isolated suite, verify backup restore, and apply both new migrations.

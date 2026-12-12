@@ -1,3 +1,4 @@
+from app.models.election_candidate import ElectionCandidate
 import asyncio
 import os
 import socket
@@ -134,6 +135,8 @@ async def _make_dataset(factory, constituency_name="Concurrency District", elect
         if election is not None:
             entities.append(election)
         session.add_all(entities)
+        await session.flush()
+        session.add_all([ElectionCandidate(election_id=ids["election"],candidate_id=c.id,constituency_id=ids["constituency"],status="REGISTERED") for c in candidates])
         await session.commit()
     return ids
 

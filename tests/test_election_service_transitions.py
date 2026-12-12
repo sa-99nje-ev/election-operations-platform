@@ -1,3 +1,8 @@
+from app.models.user import User
+from app.models.constituency import Constituency
+from app.models.candidate import Candidate
+from app.models.polling_booth import PollingBooth
+from app.models.election_candidate import ElectionCandidate
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -38,7 +43,13 @@ async def test_transition_status_validates_allowed_sequence(election_service_fix
     await session.commit()
 
     service = ElectionService(session=session, election_repo=ElectionRepository(session))
-    admin = SimpleNamespace(role="ADMIN", constituency_id=None)
+    admin=User(id=uuid.uuid4(),username="synthetic-admin",role="Admin",is_active=True)
+    district=Constituency(id=uuid.uuid4(),name="Synthetic",region="Test")
+    session.add_all([admin,district]); await session.flush()
+    candidate=Candidate(id=uuid.uuid4(),national_id="SYN-CANDIDATE",full_name="Synthetic",party="Synthetic",constituency_id=district.id)
+    booth=PollingBooth(id=uuid.uuid4(),booth_code="SYN-BOOTH",location="Synthetic",capacity=10,constituency_id=district.id,status="OPEN")
+    session.add_all([candidate,booth]); await session.flush()
+    session.add(ElectionCandidate(election_id=election.id,candidate_id=candidate.id,constituency_id=district.id,status="REGISTERED")); await session.commit()
 
     updated = await service.transition_status(election.id, ElectionStatus.SCHEDULED.value, admin)
     assert updated.status == ElectionStatus.SCHEDULED.value

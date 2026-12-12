@@ -1,3 +1,6 @@
+from fastapi import Request
+from fastapi import Query
+from app.services.listing import page, scope_for
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,7 +18,7 @@ from app.utils.enums import VoterStatus
 from app.services.factories import ServiceFactory
 from app.services.identity_verification_service import attest_in_person
 from app.services.account_activation import DualControlDemonstrationVerifier, TRUST_MODEL
-from app.core.rate_limit import ip_limit
+from app.core.rate_limit import limiter
 from app.utils.authorization import authorize_action
 
 router = APIRouter()
@@ -93,8 +96,10 @@ class ActivationApprovalRequest(StrictModel):
     verification_id: uuid.UUID
 
 
-@router.post("/{voter_id}/activation-approvals", status_code=201, dependencies=[Depends(ip_limit("approval",10))])
+@router.post("/{voter_id}/activation-approvals", status_code=201)
+@limiter.limit("10/minute")
 async def approve_voter_activation(
+    request: Request,
     voter_id: uuid.UUID,
     payload: ActivationApprovalRequest,
     db: AsyncSession = Depends(get_db),
@@ -102,3 +107,12 @@ async def approve_voter_activation(
 ):
     """Synthetic demonstration only: distinct human attestation and approval, not real-world identity proof."""
     return await DualControlDemonstrationVerifier(db).approve_activation(voter_id, payload.verification_id, current_user)
+
+@router.get('')
+async def list_voters(constituency_id: uuid.UUID|None=None,status: VoterStatus|None=None,limit: int=Query(50,ge=1,le=100),cursor: str|None=None,db: AsyncSession=Depends(get_db),actor: User=Depends(require_permission('voter.list'))):
+    def serialize(row):
+        response=VoterResponse.model_validate(row).model_dump(mode='json')
+        value=response['national_id']
+        response['national_id']='X'*len(value) if len(value)<=4 else 'X'*(len(value)-4)+value[-4:]
+        return response
+    return await page(db,Voter,actor,limit,cursor,scope=scope_for(actor,constituency_id),status=status.value if status else None,serialize=serialize)

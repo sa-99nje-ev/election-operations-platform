@@ -1,3 +1,4 @@
+from app.models.election_candidate import ElectionCandidate
 import os
 import uuid
 
@@ -145,6 +146,8 @@ async def test_vote_acceptance_transaction_succeeds_as_restricted_ballot_role(ro
             status="OPEN",
         )
         session.add_all([user, constituency, voter, candidate, booth, election])
+        await session.flush()
+        session.add(ElectionCandidate(election_id=election.id,candidate_id=candidate.id,constituency_id=constituency.id,status="REGISTERED"))
         await session.commit()
 
     try:
@@ -231,6 +234,7 @@ async def test_vote_acceptance_transaction_succeeds_as_restricted_ballot_role(ro
                 await session.execute(delete(BallotSelection).where(BallotSelection.voting_record_id == record_id))
                 await session.execute(delete(VotingRecord).where(VotingRecord.id == record_id))
             await session.execute(delete(Voter).where(Voter.id == ids["voter"]))
+            await session.execute(delete(ElectionCandidate).where(ElectionCandidate.election_id == ids["election"]))
             await session.execute(delete(Candidate).where(Candidate.id == ids["candidate"]))
             await session.execute(delete(PollingBooth).where(PollingBooth.id == ids["booth"]))
             await session.execute(delete(Election).where(Election.id == ids["election"]))

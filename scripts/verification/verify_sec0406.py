@@ -74,14 +74,17 @@ def main():
     api_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('api')))
     dispatcher_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('dispatcher')))
     redis_networks = json.loads(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', container('redis')))
-    assert not (set(api_networks) & set(redis_networks)), 'API still shares Redis network'
+    shared=set(api_networks)&set(redis_networks)
+    assert len(shared)==1 and next(iter(shared)).endswith('_ratelimit'), 'API must share only limiter network'
+    assert not (shared & set(dispatcher_networks)), 'Dispatcher must not join limiter network'
     assert set(dispatcher_networks) & set(redis_networks), 'Dispatcher cannot reach Redis network'
     for service, forbidden in (('api', ('REDIS_DISPATCHER_PASSWORD', 'REDIS_WORKER_PASSWORD')),
                                ('dispatcher', ('JWT_SECRET_KEY', 'BALLOT_DATABASE_URL', 'REDIS_WORKER_PASSWORD'))):
         names = set(docker('exec', container(service), 'python', '-c', 'import os; print("\\n".join(os.environ))').splitlines())
         assert not (names & set(forbidden)), f'{service}: forbidden credential variable present'
     assert docker('exec', container('dispatcher'), 'python', '-c', 'import urllib.request; print(urllib.request.urlopen("http://localhost:9100/health", timeout=3).read().decode().strip())') == 'ok'
-    print('PASS dispatcher: isolated network/credentials and internal health')
+    assert docker('exec',container('api'),'python','-c',"import os,redis\nfrom redis.exceptions import NoPermissionError\nr=redis.Redis(host=os.environ['REDIS_RATE_LIMIT_HOST'],port=int(os.environ['REDIS_RATE_LIMIT_PORT']),username='ratelimit',password=os.environ['REDIS_RATE_LIMIT_PASSWORD'],socket_timeout=2)\nassert r.ping()\ntry:\n    r.get('arq:forbidden')\nexcept NoPermissionError:\n    print('ok')\nelse:\n    raise AssertionError('queue access')\n")=='ok'
+    print('PASS dispatcher and dedicated rate-limit ACL/network')
 
     for name, expected in {'Strict-Transport-Security': 'max-age=31536000', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer'}.items():
         assert headers.get(name) == expected, f'Missing or incorrect header {name}'

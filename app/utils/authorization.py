@@ -10,6 +10,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "booth.read": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER"}),
     "booth.manage": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER"}),
     "voter.read": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER", "VOTER"}),
+    "voter.list": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER"}),
     "voter.register": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER"}),
     "voter.activation.approve": frozenset({"ADMIN", "ELECTION_OFFICER"}),
     "voter.identity.verify": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER"}),

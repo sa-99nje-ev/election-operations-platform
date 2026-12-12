@@ -41,3 +41,9 @@ async def db_session():
         except Exception:
             await session.rollback()
             raise
+
+@pytest.fixture(autouse=True)
+def independent_rate_limit_namespace(monkeypatch):
+    from uuid import uuid4
+    from app.core import rate_limit
+    monkeypatch.setattr(rate_limit,'_test_namespace',uuid4().hex)

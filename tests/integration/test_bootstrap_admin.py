@@ -60,6 +60,8 @@ def bootstrap_database():
             conn.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
             conn.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
             conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(name), sql.Identifier(api.username)))
+            ballot=make_url(os.environ["TEST_POSTGRES_BALLOT_ROLE_URL"])
+            conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(name), sql.Identifier(ballot.username)))
         # Fail early if ownership or permissions do not match the actual runtime.
         migration_sync = make_url(migration).set(drivername="postgresql").render_as_string(hide_password=False)
         with psycopg.connect(migration_sync) as conn:

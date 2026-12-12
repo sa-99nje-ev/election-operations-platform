@@ -30,3 +30,15 @@ def render_acl(passwords: dict[str, str]) -> str:
     return "user default reset off\n" + "".join(
         "user " + user + " " + " ".join(acl_tokens(user, passwords[user])) + "\n" for user in USERS
     )
+
+# Only the authentication limiter identity can access LIMITER keys. No queue keys,
+# key enumeration, configuration, flush, publish, or administrative commands.
+RATE_LIMIT_RULES = ('resetkeys','resetchannels','-@all','~LIMITER*',
+                    '+ping','+select','+client|setinfo','+client|setname',
+                    '+get','+incrby','+expire','+ttl','+exists','+evalsha','+script|load')
+
+
+def rate_limit_acl(password):
+    if not re.fullmatch(r'[a-f0-9]{64}',password):
+        raise ValueError('Invalid rate-limit credential')
+    return 'user ratelimit reset on #' + hashlib.sha256(password.encode()).hexdigest() + ' ' + ' '.join(RATE_LIMIT_RULES) + '\n'
