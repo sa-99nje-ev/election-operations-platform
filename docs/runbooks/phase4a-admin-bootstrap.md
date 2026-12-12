@@ -13,6 +13,8 @@ docker compose --profile migration run --rm --no-deps migration python -m script
 
 Enter and confirm a new password (16–128 characters) with hidden input. The successful command prints only the account UUID. No passwords are accepted as CLI arguments. Optional BOOTSTRAP_ADMIN_PASSWORD_FILE must refer to a regular private file inside the container, with no group/other permission bits on POSIX; remove that secret file after use. Never store passwords in Git or the command line. Existing administrators, including inactive ones, block default bootstrap. Additional admin creation requires --additional and explicit interactive confirmation, and uses the same migrator-only path.
 
-The operator command targets postgres/election_db on the local Compose migration service and verifies the M04 revision, non-elevated table ownership, and audit singleton. Account creation and ADMIN_BOOTSTRAPPED (actor NULL, target new account UUID) are atomic. The existing hash-chain repository is used; AUD-01 storage hardening is not implemented here.
+The operator command targets postgres/election_db on the local Compose migration service and verifies the M04 or M08 revision, non-elevated table ownership, and audit singleton. Account creation and ADMIN_BOOTSTRAPPED (actor NULL, target new account UUID) are atomic. The existing hash-chain repository is used; AUD-01 storage hardening is not implemented here.
 
 After bootstrap, use the real HTTPS /auth/login with the new Admin username and password and run scripts/outbox_report.py with the issued access token. Do not paste secrets into chat. Existing service containers and persistent volumes need not be recreated. Login throttling and refresh lifecycle are outstanding Phase 4 work; do not expose this synthetic service publicly.
+
+ID-05B supersedes the historical Phase 4A scope and count above; see `docs/operations.md` for current M08 cutover and user administration.

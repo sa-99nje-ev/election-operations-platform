@@ -22,7 +22,7 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 TokenDep = Annotated[str, Depends(oauth2_scheme)]
 
 
-async def get_current_user(db: DbSession, token: TokenDep) -> User:
+async def get_authenticated_user(db: DbSession, token: TokenDep) -> User:
     """
     Validate JWT access token and return current User entity from database.
     """
@@ -49,6 +49,16 @@ async def get_current_user(db: DbSession, token: TokenDep) -> User:
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive or disabled")
 
+    version = payload.get("tv", 0)
+    if type(version) is not int or version != user.token_version:
+        raise credentials_exception
+    return user
+
+
+async def get_current_user(db: DbSession, token: TokenDep) -> User:
+    user = await get_authenticated_user(db, token)
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail="Password change required")
     return user
 
 

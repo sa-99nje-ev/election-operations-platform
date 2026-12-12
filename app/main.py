@@ -16,6 +16,7 @@ from app.routers import (
     outbox,
     results,
     voters,
+    users,
     vote,
 )
 from app.core.error_handlers import register_error_handlers
@@ -53,3 +54,4 @@ app.include_router(vote.router)
 app.include_router(results.router)
 app.include_router(audit.router)
 app.include_router(outbox.router)
+app.include_router(users.router)

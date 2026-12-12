@@ -19,7 +19,7 @@ class UserRepository(BaseRepository[User]):
 
     async def get_by_username(self, username: str) -> Optional[User]:
         """Retrieve a user by username (case-insensitive)."""
-        stmt = select(User).where(User.username.ilike(username))
+        stmt = select(User).where(func.lower(User.username) == username.lower())
         result = await self.session.execute(stmt)
         return result.scalars().first()
 
@@ -43,7 +43,7 @@ class UserRepository(BaseRepository[User]):
 
     async def username_exists(self, username: str, exclude_user_id: Optional[UUID] = None) -> bool:
         """Check if username exists in database."""
-        stmt = select(User).where(User.username.ilike(username))
+        stmt = select(User).where(func.lower(User.username) == username.lower())
         if exclude_user_id:
             stmt = stmt.where(User.id != exclude_user_id)
         result = await self.session.execute(stmt)

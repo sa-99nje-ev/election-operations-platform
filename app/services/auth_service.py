@@ -30,7 +30,7 @@ class AuthService:
         if not user or not user.is_active or not valid:
             return None
 
-        access_token = create_access_token(data={"sub": str(user.id), "role": user.role})
+        access_token = create_access_token(data={"sub": str(user.id), "role": user.role, "tv": getattr(user, "token_version", 0)})
         refresh_token = create_access_token(
             data={"sub": str(user.id), "type": "refresh"}, expires_delta=timedelta(days=7)
         )

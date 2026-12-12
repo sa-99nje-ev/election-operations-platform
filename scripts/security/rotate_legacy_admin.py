@@ -35,9 +35,9 @@ async def rotate():
                 return
             if row.role.upper() != 'ADMIN':
                 raise RuntimeError('Existing admin_user is not an administrator; review manually.')
-            await conn.execute(text('UPDATE public.users SET hashed_password=:digest, password_hash=:digest WHERE id=:id'), {'digest': digest, 'id': row.id})
-            await conn.execute(text('UPDATE public.refresh_tokens SET invalidated=true WHERE user_id=:id'), {'id': row.id})
-        print('Legacy administrator password rotated; existing access JWTs remain valid until expiry.')
+            await conn.execute(text('UPDATE public.users SET hashed_password=:digest, password_hash=:digest, token_version=token_version+1, password_changed_at=clock_timestamp() WHERE id=:id'), {'digest': digest, 'id': row.id})
+            await conn.execute(text('UPDATE public.refresh_tokens SET invalidated=true, revoked_at=clock_timestamp(), revoked_reason=\'operator_rotation\' WHERE user_id=:id'), {'id': row.id})
+        print('Legacy administrator password rotated; previous access JWTs invalidated by token version.')
     finally:
         await engine.dispose()
 
