@@ -17,6 +17,7 @@ Available Models:
 """
 
 from app.models.user import User
+from app.models.account_activation import AccountActivation
 from app.models.constituency import Constituency
 from app.models.voter import Voter
 from app.models.candidate import Candidate
@@ -33,6 +34,7 @@ from app.models.audit_checkpoint import AuditCheckpoint
 
 __all__ = [
     "User",
+    "AccountActivation",
     "Constituency",
     "Voter",
     "Candidate",

@@ -23,6 +23,7 @@ class VoterStatus(str, Enum):
     ACTIVE = "active"
     INACTIVE = "inactive"
     SUSPENDED = "suspended"
+    PENDING_ACTIVATION = "pending_activation"
 
 
 class BoothStatus(str, Enum):

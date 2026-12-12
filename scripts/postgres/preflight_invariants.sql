@@ -6,7 +6,7 @@ SELECT 'booth_mismatch' AS invariant, count(*) AS violations FROM voting_records
 UNION ALL
 SELECT 'bad_vote_status' AS invariant, count(*) AS violations FROM voting_records WHERE status IS NULL OR status <> 'COMMITTED'
 UNION ALL
-SELECT 'bad_voter_status' AS invariant, count(*) AS violations FROM voters WHERE status IS NULL OR status NOT IN ('active','inactive','suspended')
+SELECT 'bad_voter_status' AS invariant, count(*) AS violations FROM voters WHERE status IS NULL OR status NOT IN ('active','inactive','suspended','pending_activation')
 UNION ALL
 SELECT 'bad_booth_status' AS invariant, count(*) AS violations FROM polling_booths WHERE status IS NULL OR status NOT IN ('OPEN','CLOSED')
 UNION ALL

@@ -1,10 +1,9 @@
 """Exercise a synthetic activation only in a disposable Testcontainers database."""
 
 import asyncio
-import hashlib
+import base64
 import secrets
 import uuid
-from datetime import timedelta
 
 import pytest
 from arq.worker import Worker
@@ -58,24 +57,16 @@ async def exercise_synthetic_workflow(
     monkeypatch.setattr(settings, "ENVIRONMENT", "testing")
     monkeypatch.setattr(settings, "JWT_SECRET_KEY", secrets.token_urlsafe(32))
 
-    async with admin_engine.begin() as connection:
-        await connection.execute(text("CREATE TABLE synthetic_test_environment (marker text NOT NULL)"))
-        await connection.execute(text("INSERT INTO synthetic_test_environment VALUES (:marker)"), {"marker": marker})
-        await connection.execute(
-            text(
-                "CREATE TABLE synthetic_test_activations (secret_hash text PRIMARY KEY, "
-                "voter_id uuid NOT NULL REFERENCES voters(id), "
-                "verification_id uuid NOT NULL REFERENCES identity_verifications(id), "
-                "expires_at timestamptz NOT NULL, consumed_at timestamptz NULL)"
-            )
-        )
-
     admin_factory = async_sessionmaker(admin_engine, expire_on_commit=False)
     ballot_factory = async_sessionmaker(ballot_engine, expire_on_commit=False)
-    ids = {name: uuid.uuid4() for name in ("candidate", "booth", "election")}
+    ids = {name: uuid.uuid4() for name in ("candidate", "booth", "election", "approver")}
+    # Only fixture operators are seeded in this disposable container. The
+    # synthetic voter account is now provisioned through the actual API.
     async with admin_factory() as session:
         session.add_all(
             [
+                User(id=ids["approver"], username="demo-approver-" + marker,
+                     role="Election_Officer", is_active=True),
                 Candidate(
                     id=ids["candidate"],
                     national_id="synthetic-workflow-candidate",
@@ -102,7 +93,6 @@ async def exercise_synthetic_workflow(
     app.include_router(auth.router, prefix="/auth")
     app.include_router(voters.router, prefix="/voters")
     app.include_router(vote.router)
-    app.include_router(build_synthetic_router(admin_engine, expected_url=admin_url, marker=marker))
 
     async def api_db():
         async with api_factory() as session:
@@ -135,6 +125,7 @@ async def exercise_synthetic_workflow(
             },
         )
         assert registration.status_code == 201
+        assert registration.json()["status"] == "pending_activation"
         voter_id = uuid.UUID(registration.json()["id"])
         attestation = await client.post(
             f"/voters/{voter_id}/identity-verifications",
@@ -142,35 +133,25 @@ async def exercise_synthetic_workflow(
             json={"method": "IN_PERSON", "reference": str(uuid.uuid4()), "attested": True},
         )
         assert attestation.status_code == 201
-        assert attestation.json()["activation"] == "unavailable"
+        assert attestation.json()["activation"] == "approval_required"
         verification_id = uuid.UUID(attestation.json()["verification_id"])
 
-        secret = secrets.token_urlsafe(32)
-        expired_secret = secrets.token_urlsafe(32)
+        approver_headers = {"Authorization": "Bearer " + create_access_token({"sub": str(ids["approver"])})}
+        approval = await client.post(f"/voters/{voter_id}/activation-approvals", headers=approver_headers,
+                                     json={"verification_id": str(verification_id)})
+        assert approval.status_code == 201, approval.text
+        assert approval.json()["trust_model"] == "demonstration-dual-control"
+        secret = approval.json()["activation_code"]
+        invalid_secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii")
         password = secrets.token_urlsafe(24)
         username = "synthetic_" + uuid.uuid4().hex
-        async with admin_engine.begin() as connection:
-            for token, interval in ((secret, "5 minutes"), (expired_secret, "-1 second")):
-                await connection.execute(
-                    text(
-                        "INSERT INTO synthetic_test_activations "
-                        "(secret_hash, voter_id, verification_id, expires_at) "
-                        f"VALUES (:digest, :voter, :verification, now() + interval '{interval}')"
-                    ),
-                    {
-                        "digest": hashlib.sha256(token.encode()).hexdigest(),
-                        "voter": voter_id,
-                        "verification": verification_id,
-                    },
-                )
         payload = {"code": secret, "username": username, "password": password}
-        invalid = await client.post("/_synthetic/activate", json={**payload, "code": secrets.token_urlsafe(32)})
-        expired = await client.post("/_synthetic/activate", json={**payload, "code": expired_secret})
-        assert invalid.status_code == 409 and expired.status_code == 409
-        attempts = await asyncio.gather(*(client.post("/_synthetic/activate", json=payload) for _ in range(3)))
-        assert sorted(result.status_code for result in attempts) == [200, 409, 409]
-        assert (await client.post("/_synthetic/activate", json=payload)).status_code == 409
-        for value in (secret, expired_secret, password):
+        invalid = await client.post("/auth/activate", json={**payload, "code": invalid_secret})
+        assert invalid.status_code == 400
+        attempts = await asyncio.gather(*(client.post("/auth/activate", json=payload) for _ in range(3)))
+        assert sorted(result.status_code for result in attempts) == [201, 400, 400]
+        assert (await client.post("/auth/activate", json=payload)).status_code == 400
+        for value in (secret, invalid_secret, password):
             if value in caplog.text or any(value in result.text for result in attempts):
                 raise AssertionError("Synthetic activation credential appeared in logs or responses")
 

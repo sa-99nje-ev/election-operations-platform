@@ -55,3 +55,8 @@ GRANT SELECT (event_type, created_at) ON audit_logs TO election_dashboard_role;
 
 GRANT USAGE ON SCHEMA public TO election_api_role, election_ballot_role,
     election_selection_role, election_audit_role, election_worker_role, election_dashboard_role, election_dispatcher_role;
+
+REVOKE ALL ON FUNCTION public.approve_demo_activation(uuid,uuid,uuid,text,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.consume_demo_activation(text,text,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.approve_demo_activation(uuid,uuid,uuid,text,uuid) TO election_api_role;
+GRANT EXECUTE ON FUNCTION public.consume_demo_activation(text,text,text,uuid) TO election_api_role;

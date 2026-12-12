@@ -254,5 +254,5 @@ def test_m08_preflight_roundtrip_and_security_downgrade_guard(monkeypatch):
             command.downgrade(config,"d4e07f6a8b32")
         with engine.connect() as conn:
             conn.execute(text(f'SET search_path TO "{schema}"'))
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "e5f08a7b9c43"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "f6a07b8c9d54"
             assert conn.scalar(text("SELECT token_version FROM users")) == 1

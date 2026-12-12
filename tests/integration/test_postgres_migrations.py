@@ -86,7 +86,7 @@ def test_full_alembic_upgrade_in_isolated_postgres_schema(monkeypatch):
             "audit_chain_state",
             "audit_checkpoints",
         }.issubset(table_names)
-        assert revision == "e5f08a7b9c43"
+        assert revision == "f6a07b8c9d54"
         assert "constituency_id" in user_columns
         assert [row.sequence_number for row in audit_rows] == [1, 2]
         assert audit_rows[0].previous_hash is None
@@ -248,7 +248,7 @@ def test_phase2b_migration_roundtrip_and_storage_constraints(monkeypatch):
         with engine.begin() as conn:
             conn.execute(text(f'SET LOCAL search_path TO "{schema}"'))
             assert conn.scalar(text('SELECT count(*) FROM voting_records')) == 1
-            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'e5f08a7b9c43'
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'f6a07b8c9d54'
 
 
 def test_phase2b_invalid_legacy_data_blocks_upgrade(monkeypatch):

@@ -124,8 +124,8 @@ with urllib.request.urlopen(req,timeout=15) as r:
         dc('up','-d','--wait','--wait-timeout','120','postgres',timeout=150)
         until(lambda:dc('exec','-T','postgres','sh','-c','pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1 && echo ready || true')=='ready','PostgreSQL TCP ready after bootstrap',60)
         dc('run','--rm','--no-deps','migration',timeout=240)
-        assert sql('SELECT version_num FROM alembic_version;')in ('d4e07f6a8b32', 'e5f08a7b9c43')
-        passed('Fresh database migrated to supported M04/M08 schema with runtime grants')
+        assert sql('SELECT version_num FROM alembic_version;')in ('d4e07f6a8b32', 'e5f08a7b9c43', 'f6a07b8c9d54')
+        passed('Fresh database migrated to supported M04/M08/M07 schema with runtime grants')
         # Redis has never started. Real Gunicorn/FastAPI starts and commits a synthetic vote.
         dc('up','-d','--wait','--wait-timeout','120','api',timeout=150)
         assert not dc('ps','-q','redis')

@@ -14,6 +14,7 @@ from app.schemas.domain import StrictModel, VoterCreate, VoterResponse
 from app.utils.enums import VoterStatus
 from app.services.factories import ServiceFactory
 from app.services.identity_verification_service import attest_in_person
+from app.services.account_activation import DualControlDemonstrationVerifier, TRUST_MODEL
 from app.utils.authorization import authorize_action
 
 router = APIRouter()
@@ -83,4 +84,20 @@ async def attest_voter_identity(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status_code=409, detail="Verification reference already used") from exc
-    return {"verification_id": str(result.id), "activation": "unavailable"}
+    voter = await db.get(Voter, voter_id)
+    activation = "approval_required" if voter.status == "pending_activation" and voter.user_id is None else "unavailable"
+    return {"verification_id": str(result.id), "activation": activation, "trust_model": TRUST_MODEL}
+
+class ActivationApprovalRequest(StrictModel):
+    verification_id: uuid.UUID
+
+
+@router.post("/{voter_id}/activation-approvals", status_code=201)
+async def approve_voter_activation(
+    voter_id: uuid.UUID,
+    payload: ActivationApprovalRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission("voter.activation.approve")),
+):
+    """Synthetic demonstration only: distinct human attestation and approval, not real-world identity proof."""
+    return await DualControlDemonstrationVerifier(db).approve_activation(voter_id, payload.verification_id, current_user)

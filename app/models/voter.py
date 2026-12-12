@@ -17,7 +17,7 @@ class Voter(Base):
     __tablename__ = "voters"
     __table_args__ = (
         UniqueConstraint("user_id", name="uq_voters_user_id"),
-        CheckConstraint("status IN ('active','inactive','suspended')", name="ck_voter_status"),
+        CheckConstraint("status IN ('active','inactive','suspended','pending_activation')", name="ck_voter_status"),
         CheckConstraint("ballot_lock_marker = 0", name="ck_voters_ballot_lock_marker_zero"),
     )
 

@@ -20,3 +20,7 @@ User mutations use transactional audit events USER_CREATED, USER_UPDATED, USER_P
 ## Migration safety
 
 M08 adds token_version, failed_login_count, locked_until, password_changed_at, must_change_password, refresh family/rotation metadata and case-insensitive username uniqueness. Old data is preserved; refresh family IDs are backfilled. Downgrade refuses if new identity security state has been used; use independently verified backup recovery with operator review. Historical Phase 3 evidence is pinned to its original source/schema. The new regression run covers compatibility of the current code at M08.
+
+## ID-01 follow-on (M07)
+
+The current source supersedes the historical M08-only rollout above. Use [Phase 4C](runbooks/phase4c-voter-activation.md) for the current activation trust model, restricted privileges, migration head and regression gate (274 tests). No real voter records or persistent synthetic ballots are required for verification.

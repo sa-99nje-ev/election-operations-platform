@@ -211,3 +211,10 @@ class VoterNotEligibleError(ElectionException):
 
 class InvalidTransitionError(ValidationError):
     """Requested state transition is disallowed."""
+
+class InvalidActivationError(ElectionException):
+    """Uniform invalid/expired/consumed activation error."""
+
+
+class ActivationConflictError(ElectionException):
+    """Dual-control approval or pending-state conflict."""

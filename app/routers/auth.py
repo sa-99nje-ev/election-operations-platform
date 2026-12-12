@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.services.factories import ServiceFactory
-from app.schemas.auth import TokenResponse
+from app.schemas.auth import TokenResponse, ActivationRequest
+from app.services.account_activation import DualControlDemonstrationVerifier
 
 router = APIRouter(
     tags=["Auth"],
@@ -41,3 +42,9 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return token
+
+@router.post("/activate", status_code=201)
+async def activate_demo_account(payload: ActivationRequest, db: AsyncSession = Depends(get_db)):
+    """Consume a one-time credential for a local synthetic account, not real identity proofing."""
+    return await DualControlDemonstrationVerifier(db).activate(
+        payload.code.get_secret_value(), payload.username, payload.password.get_secret_value())

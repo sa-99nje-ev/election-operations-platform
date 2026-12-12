@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.models.voter import Voter
 from app.models.user import User
 from app.repositories.voter_repository import VoterRepository
+from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.constituency_repository import ConstituencyRepository
 from app.utils.enums import VoterStatus
 from app.utils.authorization import authorize_action
@@ -77,9 +78,12 @@ class VoterService:
             full_name=payload.full_name,
             dob=payload.dob,
             constituency_id=constituency_id,
-            status=VoterStatus.ACTIVE.value,
+            status=VoterStatus.PENDING_ACTIVATION.value,
         )
         self.session.add(voter)
+        await self.session.flush()
+        await self.session.run_sync(lambda sync: AuditLogRepository(sync).create_audit_log(
+            "VOTER_REGISTERED", actor.id, voter.id, "success"))
         await self.session.commit()
         return voter
 

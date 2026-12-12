@@ -14,14 +14,14 @@ def read_status_counts():
 def register_voter_callbacks(app):
     @app.callback(
         [Output("voter-active", "children"), Output("voter-inactive", "children"),
-         Output("voter-suspended", "children"), Output("voter-table-container", "children")],
+         Output("voter-suspended", "children"), Output("voter-pending", "children"), Output("voter-table-container", "children")],
         [Input("global-interval", "n_intervals")],
     )
     def update_voters(n):
         try:
             records = read_status_counts()
         except SQLAlchemyError:
-            return "Unavailable", "Unavailable", "Unavailable", "Voter statistics unavailable."
+            return "Unavailable", "Unavailable", "Unavailable", "Unavailable", "Voter statistics unavailable."
         counts = {row["status"]: row["count"] for row in records}
         table = dash_table.DataTable(
             data=records,
@@ -30,4 +30,4 @@ def register_voter_callbacks(app):
             style_cell={"backgroundColor": "#1e293b", "color": "white"},
         )
         return (f"{counts.get('active', 0):,}", f"{counts.get('inactive', 0):,}",
-                f"{counts.get('suspended', 0):,}", table)
+                f"{counts.get('suspended', 0):,}", f"{counts.get('pending_activation', 0):,}", table)

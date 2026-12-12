@@ -91,6 +91,7 @@ async def test_attestation_is_authorized_scoped_audited_and_never_links(setup_at
     response = await client.post(endpoint, json=payload, headers=auth(officer))
     assert response.status_code == 201
     assert response.json()["activation"] == "unavailable"
+    assert response.json()["trust_model"] == "demonstration-dual-control"
     verification = (await session.execute(select(IdentityVerification))).scalar_one()
     assert verification.officer_id == officer.id
     assert verification.voter_id == voter.id

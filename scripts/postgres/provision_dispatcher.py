@@ -42,7 +42,7 @@ def main():
         actual = conn.execute('SELECT current_user, current_database()').fetchone()
         if actual != (user, 'election_db'):
             raise RuntimeError('Unexpected database identity')
-        if conn.execute('SELECT version_num FROM public.alembic_version').fetchone() not in (('d4e07f6a8b32',), ('e5f08a7b9c43',)):
+        if conn.execute('SELECT version_num FROM public.alembic_version').fetchone() not in (('d4e07f6a8b32',), ('e5f08a7b9c43',), ('f6a07b8c9d54',)):
             raise RuntimeError('Apply and verify M04 first')
         exists = conn.execute('SELECT 1 FROM pg_roles WHERE rolname=%s', (LOGIN,)).fetchone()
         if exists and not secret:

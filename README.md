@@ -573,3 +573,7 @@ GitHub: [sa-99nje-ev](https://github.com/sa-99nje-ev)
 ## 🚀 Project Status
 
 **Final Version** — The final implementation has been validated locally and through GitHub Actions.
+
+## Identity model — synthetic demonstration only
+
+`demonstration-dual-control` records two distinct authorized human attestations for generated synthetic records; it is not software-based identity document verification or a claim of real-world election readiness. A pending record cannot authenticate or cast a synthetic ballot until its one-time code is consumed and the account is atomically linked. See [Phase 4C runbook](docs/runbooks/phase4c-voter-activation.md). Do not use real voter data.

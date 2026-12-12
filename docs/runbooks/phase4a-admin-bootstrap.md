@@ -18,3 +18,5 @@ The operator command targets postgres/election_db on the local Compose migration
 After bootstrap, use the real HTTPS /auth/login with the new Admin username and password and run scripts/outbox_report.py with the issued access token. Do not paste secrets into chat. Existing service containers and persistent volumes need not be recreated. Login throttling and refresh lifecycle are outstanding Phase 4 work; do not expose this synthetic service publicly.
 
 ID-05B supersedes the historical Phase 4A scope and count above; see `docs/operations.md` for current M08 cutover and user administration.
+
+M07 (`f6a07b8c9d54`) is also a supported schema for explicit bootstrap. The current isolated verification minimum is 274; see the Phase 4C runbook.
