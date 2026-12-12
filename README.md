@@ -577,3 +577,7 @@ GitHub: [sa-99nje-ev](https://github.com/sa-99nje-ev)
 ## Identity model — synthetic demonstration only
 
 `demonstration-dual-control` records two distinct authorized human attestations for generated synthetic records; it is not software-based identity document verification or a claim of real-world election readiness. A pending record cannot authenticate or cast a synthetic ballot until its one-time code is consumed and the account is atomically linked. See [Phase 4C runbook](docs/runbooks/phase4c-voter-activation.md). Do not use real voter data.
+
+## Authentication security — local demonstration
+
+Opaque hashed refresh credentials rotate per use. Logout-all invalidates outstanding JWTs by token version. The combined identity-security runbook documents login lockout, distributed request limits and the partial ID-04 gate. This is not a claim of full real-world election readiness.

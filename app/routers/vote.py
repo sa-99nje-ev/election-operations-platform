@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_ballot_db
 from app.api.deps import get_current_user
+from app.core.rate_limit import ballot_limit
 from app.models.user import User
 from app.models.voter import Voter
 from app.services.factories import ServiceFactory
@@ -47,7 +48,7 @@ class VoteResponse(BaseModel):
     replayed: bool = False
 
 
-@router.post("/cast", response_model=VoteResponse, status_code=status.HTTP_200_OK)
+@router.post("/cast", response_model=VoteResponse, status_code=status.HTTP_200_OK, dependencies=[Depends(ballot_limit)])
 async def cast_vote(
     payload: VoteRequest,
     db: AsyncSession = Depends(get_ballot_db),

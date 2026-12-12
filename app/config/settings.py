@@ -26,7 +26,7 @@ class Settings(RuntimeSettings):
     ALLOWED_HOSTS: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1", "test", "testserver", "load.test", "synthetic.invalid"])
     EOP_API_ROOT_PATH: str = ""
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     REDIS_DISPATCHER_PASSWORD: SecretStr | None = None
 

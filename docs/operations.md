@@ -24,3 +24,7 @@ M08 adds token_version, failed_login_count, locked_until, password_changed_at, m
 ## ID-01 follow-on (M07)
 
 The current source supersedes the historical M08-only rollout above. Use [Phase 4C](runbooks/phase4c-voter-activation.md) for the current activation trust model, restricted privileges, migration head and regression gate (274 tests). No real voter records or persistent synthetic ballots are required for verification.
+
+## Phase 4D authentication security
+
+See [combined identity security runbook](runbooks/phase4d-auth-security.md) for the current schema, token lifecycle, shared PostgreSQL abuse limits and route matrix scope. The earlier M07/M08 rollout notes are historical. Require 284 tests and zero skips/failures before combined deployment.

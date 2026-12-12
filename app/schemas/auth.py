@@ -12,7 +12,8 @@ class TokenResponse(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    refresh_token: SecretStr = Field(min_length=1, max_length=1024)
 
 
 class UserResponse(BaseModel):

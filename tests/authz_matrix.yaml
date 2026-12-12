@@ -1,0 +1,278 @@
+{
+  "GET /health": {
+    "allow": [],
+    "public": true,
+    "scope": "none"
+  },
+  "POST /auth/login": {
+    "allow": [],
+    "public": true,
+    "scope": "none"
+  },
+  "POST /auth/activate": {
+    "allow": [],
+    "public": true,
+    "scope": "none"
+  },
+  "POST /auth/refresh": {
+    "allow": [],
+    "public": true,
+    "scope": "none"
+  },
+  "POST /auth/logout": {
+    "allow": [],
+    "public": true,
+    "scope": "none"
+  },
+  "POST /auth/logout-all": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /users/me/password": {
+    "allow": [
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate"
+    ],
+    "public": false,
+    "scope": "self"
+  },
+  "GET /users": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /users": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "PATCH /users/{user_id}": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /users/{user_id}/password-reset": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /outbox": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /outbox/summary": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /outbox/requeue-failed": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /outbox/{event_id}/requeue": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /constituencies/": {
+    "allow": [
+      "Admin"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /elections": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /elections/{election_id}/status": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /candidates/": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /results/overall": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /results/constituency/{constituency_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /audit/verify": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /audit/checkpoints/{sequence}/proof": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /voters/{voter_id}/activation-approvals": {
+    "allow": [
+      "Admin",
+      "Election_Officer"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /booths/": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "GET /booths/{booth_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "POST /booths/{booth_id}/status": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "POST /voters/": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "PATCH /voters/{voter_id}/status": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "POST /voters/{voter_id}/identity-verifications": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer"
+    ],
+    "public": false,
+    "scope": "polling officer constituency"
+  },
+  "GET /voters/{voter_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "polling officer constituency or voter self"
+  },
+  "GET /elections/{election_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /constituencies/{constituency_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "GET /candidates/{candidate_id}": {
+    "allow": [
+      "Admin",
+      "Election_Officer",
+      "Polling_Officer",
+      "Candidate",
+      "Voter"
+    ],
+    "public": false,
+    "scope": "none"
+  },
+  "POST /vote/cast": {
+    "allow": [
+      "Voter"
+    ],
+    "public": false,
+    "scope": "bound voter"
+  }
+}

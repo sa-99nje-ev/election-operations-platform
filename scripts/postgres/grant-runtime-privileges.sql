@@ -10,7 +10,9 @@ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_dashboard_rol
 GRANT SELECT ON users TO election_api_role;
 GRANT INSERT (id, username, role, is_active, constituency_id, hashed_password, password_hash, must_change_password, password_changed_at, token_version, failed_login_count, locked_until) ON users TO election_api_role;
 GRANT UPDATE (is_active, constituency_id, hashed_password, password_hash, must_change_password, password_changed_at, token_version, failed_login_count, locked_until) ON users TO election_api_role;
-GRANT SELECT (user_id, invalidated), UPDATE (invalidated, revoked_at, revoked_reason) ON refresh_tokens TO election_api_role;
+GRANT SELECT, INSERT ON refresh_tokens TO election_api_role;
+GRANT UPDATE (invalidated, revoked_at, revoked_reason, last_used_at, replaced_by_id) ON refresh_tokens TO election_api_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_windows TO election_api_role;
 GRANT SELECT, INSERT ON identity_verifications TO election_api_role;
 GRANT SELECT, INSERT, UPDATE ON elections, constituencies, polling_booths, voters, candidates
     TO election_api_role;

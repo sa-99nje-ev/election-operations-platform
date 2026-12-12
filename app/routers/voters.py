@@ -15,6 +15,7 @@ from app.utils.enums import VoterStatus
 from app.services.factories import ServiceFactory
 from app.services.identity_verification_service import attest_in_person
 from app.services.account_activation import DualControlDemonstrationVerifier, TRUST_MODEL
+from app.core.rate_limit import ip_limit
 from app.utils.authorization import authorize_action
 
 router = APIRouter()
@@ -92,7 +93,7 @@ class ActivationApprovalRequest(StrictModel):
     verification_id: uuid.UUID
 
 
-@router.post("/{voter_id}/activation-approvals", status_code=201)
+@router.post("/{voter_id}/activation-approvals", status_code=201, dependencies=[Depends(ip_limit("approval",10))])
 async def approve_voter_activation(
     voter_id: uuid.UUID,
     payload: ActivationApprovalRequest,

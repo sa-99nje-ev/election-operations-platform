@@ -4,7 +4,7 @@ Repository for RefreshToken operations using AsyncSession.
 
 from typing import Optional
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 
@@ -20,8 +20,8 @@ class RefreshTokenRepository(BaseRepository[RefreshToken]):
         """Fetch active token that has not expired or been revoked."""
         stmt = select(RefreshToken).where(
             RefreshToken.token_hash == token_hash,
-            RefreshToken.is_revoked.is_(False),
-            RefreshToken.expires_at > datetime.utcnow(),
+            RefreshToken.invalidated.is_(False),
+            RefreshToken.expires_at > datetime.now(timezone.utc),
         )
         result = await self.session.execute(stmt)
         return result.scalars().first()
@@ -30,8 +30,8 @@ class RefreshTokenRepository(BaseRepository[RefreshToken]):
         """Revoke all active refresh tokens for a user (e.g., password change or logout)."""
         stmt = (
             update(RefreshToken)
-            .where(RefreshToken.user_id == user_id, RefreshToken.is_revoked.is_(False))
-            .values(is_revoked=True)
+            .where(RefreshToken.user_id == user_id, RefreshToken.invalidated.is_(False))
+            .values(invalidated=True, revoked_at=datetime.now(timezone.utc), revoked_reason="repository_revocation")
         )
         result = await self.session.execute(stmt)
         await self.session.flush()

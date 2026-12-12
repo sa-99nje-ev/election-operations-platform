@@ -1,11 +1,7 @@
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
 import bcrypt
 import pytest
 
 from app.core.security import get_password_hash, verify_password
-from app.services.auth_service import AuthService
 
 
 def test_new_argon2_hash_and_legacy_bcrypt_verification():
@@ -22,17 +18,29 @@ def test_new_argon2_hash_and_legacy_bcrypt_verification():
 
 @pytest.mark.asyncio
 async def test_login_rejects_unknown_and_invalid_accounts_without_linking():
-    password = "synthetic-only-password"
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.database import Base
+    import app.models  # noqa: F401
+    from app.models.user import User
+    from app.services.factories import ServiceFactory
+    password = 'synthetic-only-password'
     legacy = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    account = SimpleNamespace(
-        id="synthetic-id", role="VOTER", is_active=True, hashed_password=legacy, password_hash=None
-    )
-    repository = SimpleNamespace(get_by_username=AsyncMock(side_effect=[None, account, account]))
-    service = AuthService(session=None, user_repo=repository, refresh_token_repo=None, audit_log_repo=None)
-    assert await service.login("missing", password) is None
-    assert await service.login("present", "incorrect") is None
-    assert (await service.login("present", password)).access_token
-    assert account.hashed_password == legacy
+    engine = create_async_engine('sqlite+aiosqlite:///:memory:')
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            account=User(username='present',role='Voter',is_active=True,hashed_password=legacy)
+            session.add(account)
+            await session.commit()
+            service=ServiceFactory.get_auth_service(session)
+            assert await service.login('missing',password) is None
+            assert await service.login('present','incorrect') is None
+            assert (await service.login('present',password)).access_token
+            assert account.hashed_password==legacy
+    finally:
+        await engine.dispose()
 
 
 def test_access_token_requires_expiry_and_valid_signature():

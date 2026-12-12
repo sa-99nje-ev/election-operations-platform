@@ -80,8 +80,8 @@ def bootstrap(raw_url, username, password, *, additional=False):
             """)).one()
             if tuple(identity) != (url.database, url.username, True, True):
                 raise BootstrapError("Refusing non-migrator or elevated database identity")
-            if session.scalar(text("SELECT version_num FROM public.alembic_version")) not in ("d4e07f6a8b32", "e5f08a7b9c43", "f6a07b8c9d54"):
-                raise BootstrapError("Expected verified M04/M08/M07 schema; review bootstrap compatibility")
+            if session.scalar(text("SELECT version_num FROM public.alembic_version")) not in ("d4e07f6a8b32", "e5f08a7b9c43", "f6a07b8c9d54", "a7b04d9c8e65"):
+                raise BootstrapError("Expected supported identity schema; review bootstrap compatibility")
             # This conflicts with INSERT, UPDATE and other bootstraps, even for different usernames.
             session.execute(text("LOCK TABLE public.users IN SHARE ROW EXCLUSIVE MODE"))
             if not additional and session.scalar(text("SELECT EXISTS (SELECT 1 FROM public.users WHERE role='Admin')")):

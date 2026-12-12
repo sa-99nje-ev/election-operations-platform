@@ -58,39 +58,28 @@ def verify_login_password(password: str, stored_hash: str | None) -> bool:
     return bool((is_argon and argon_result) or (is_bcrypt and bcrypt_result))
 
 
+ISSUER = 'eop-local-synthetic'
+AUDIENCE = 'eop-api'
+
+
 def create_access_token(data: dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
-    """
-    Generate a signed JWT access token using configuration from settings.
-    """
-    to_encode = data.copy()
-    to_encode.setdefault("type", "access")
-
-    if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
-    else:
-        # Fall back to settings configured expiry (seconds -> timedelta) or default to 60 mins
-        expires_seconds = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-        expire = datetime.now(timezone.utc) + timedelta(seconds=expires_seconds)
-
-    to_encode.update({"exp": expire})
-
-    # Use JWT_SECRET_KEY if defined, else fallback to SECRET_KEY from config
-    signing_key = settings.JWT_SECRET_KEY
-    algorithm = settings.ALGORITHM
-
-    encoded_jwt = jwt.encode(to_encode, signing_key, algorithm=algorithm)
-    return encoded_jwt
+    from uuid import uuid4
+    now = datetime.now(timezone.utc)
+    claims = data.copy()
+    claims.setdefault('type', 'access')
+    claims.setdefault('tv', 0)
+    claims.update(iss=ISSUER, aud=AUDIENCE, iat=now, jti=str(uuid4()),
+                  exp=now + (expires_delta if expires_delta is not None else timedelta(minutes=15)))
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 def decode_access_token(token: str) -> Optional[dict[str, Any]]:
-    """
-    Safely decode and validate a JWT access token.
-    """
-    signing_key = settings.JWT_SECRET_KEY
-    algorithm = settings.ALGORITHM
-
     try:
-        payload = jwt.decode(token, signing_key, algorithms=[algorithm], options={"require": ["exp"]})
-        return payload
-    except jwt.InvalidTokenError:
+        claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.ALGORITHM],
+                            issuer=ISSUER, audience=AUDIENCE,
+                            options={'require':['sub','type','tv','iss','aud','iat','exp','jti']})
+        if claims['type'] != 'access' or type(claims['tv']) is not int or claims['tv'] < 0:
+            return None
+        return claims
+    except (jwt.InvalidTokenError, TypeError, ValueError):
         return None

@@ -49,7 +49,7 @@ async def get_authenticated_user(db: DbSession, token: TokenDep) -> User:
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive or disabled")
 
-    version = payload.get("tv", 0)
+    version = payload.get("tv")
     if type(version) is not int or version != user.token_version:
         raise credentials_exception
     return user

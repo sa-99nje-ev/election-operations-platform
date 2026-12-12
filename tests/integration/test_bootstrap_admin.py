@@ -153,7 +153,8 @@ async def test_bootstrap_transaction_race_and_api_login(bootstrap_database, monk
         assert extra != user_id
         with Session(engine) as session:
             assert session.scalar(text("SELECT count(*) FROM users")) == 2
-            assert session.scalar(text("SELECT count(*) FROM audit_logs")) == 2
+            assert session.scalar(text("SELECT count(*) FROM audit_logs WHERE event_type='ADMIN_BOOTSTRAPPED'")) == 2
+            assert session.scalar(text("SELECT count(*) FROM audit_logs WHERE event_type='AUTH_LOGIN_FAILED'")) == 1
             assert AuditLogRepository(session).verify_chain()["valid"]
     finally:
         await api_engine.dispose()

@@ -13,7 +13,8 @@ from app.utils import exceptions as domain
 RULES = (
     ((domain.InvalidActivationError,), 400, "invalid_activation", "Invalid activation"),
     ((domain.ActivationConflictError,), 409, "activation_conflict", "Activation approval unavailable"),
-    ((domain.AuthenticationError, domain.RefreshTokenInvalidError), 401, "unauthenticated", "Authentication required"),
+    ((domain.AuthenticationError,), 401, "unauthenticated", "Authentication required"),
+    ((domain.RefreshTokenInvalidError,), 401, "invalid_refresh", "Invalid refresh token"),
     ((domain.AuthorizationError,), 403, "forbidden", "Operation not permitted"),
     ((domain.VoterNotEligibleError,), 403, "voter_not_eligible", "Voter is not eligible"),
     ((domain.CandidateNotFoundError, domain.VoterNotFoundError, domain.UserNotFoundError,

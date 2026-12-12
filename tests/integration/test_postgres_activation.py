@@ -238,5 +238,5 @@ def test_m07_roundtrip_and_pending_downgrade_guard(monkeypatch):
             command.downgrade(config, 'e5f08a7b9c43')
         with engine.connect() as conn:
             conn.execute(text(f'SET search_path TO "{schema}"'))
-            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'f6a07b8c9d54'
+            assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'a7b04d9c8e65'
             assert conn.scalar(text('SELECT status FROM voters')) == 'pending_activation'
