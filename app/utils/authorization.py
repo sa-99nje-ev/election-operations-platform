@@ -17,6 +17,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "candidate.register": frozenset({"ADMIN", "ELECTION_OFFICER"}),
     "results.read": frozenset({"ADMIN", "ELECTION_OFFICER"}),
     "audit.verify": frozenset({"ADMIN", "ELECTION_OFFICER"}),
+    "outbox.read": frozenset({"ADMIN"}),
     "outbox.requeue": frozenset({"ADMIN"}),
     "constituency.read": frozenset({"ADMIN", "ELECTION_OFFICER", "POLLING_OFFICER", "CANDIDATE", "VOTER"}),
     "constituency.manage": frozenset({"ADMIN"}),

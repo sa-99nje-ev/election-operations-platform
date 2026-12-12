@@ -18,6 +18,12 @@ from app.models.user import User
 from app.utils.authorization import authorize_action
 
 logger = logging.getLogger(__name__)
+MAX_GENERATION = 2147483647
+
+
+class GenerationExhausted(Exception):
+    """No further generation is representable by the persistent integer."""
+    pass
 
 
 class OutboxProcessorService:
@@ -129,11 +135,13 @@ class OutboxProcessorService:
                 dispatched += 1
         return dispatched
 
-    async def requeue_failed(self, event_id: UUID, actor: User) -> int | None:
+    async def requeue_failed(self, event_id: UUID, actor: User, *, commit: bool = True) -> int | None:
         authorize_action(actor, "outbox.requeue")
         event = await self.outbox_repo.get_by_id_for_update(event_id)
         if event is None or event.status != "FAILED":
             return None
+        if event.delivery_generation >= MAX_GENERATION:
+            raise GenerationExhausted()
         event.status = "RETRY"
         event.delivery_generation += 1
         event.attempts = 0
@@ -142,5 +150,8 @@ class OutboxProcessorService:
         event.last_error = None
         event.last_dispatch_outcome = None
         generation = event.delivery_generation
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
+        else:
+            await self.session.flush()
         return generation
