@@ -5,6 +5,7 @@ from app.database import get_db
 from app.api.deps import require_permission
 from app.models.constituency import Constituency
 from app.models.user import User
+from app.services.audit_events import append_event
 from app.schemas.domain import ConstituencyCreate, ConstituencyResponse
 
 router = APIRouter()
@@ -18,6 +19,8 @@ async def create_constituency(
 ):
     constituency = Constituency(**payload.model_dump())
     db.add(constituency)
+    await db.flush()
+    await append_event(db,"CONSTITUENCY_CREATED",current_user.id,constituency.id)
     await db.commit()
     await db.refresh(constituency)
     return constituency

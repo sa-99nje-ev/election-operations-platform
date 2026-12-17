@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.polling_booth import PollingBooth
 from app.models.user import User
+from app.services.audit_events import append_event
 from app.repositories.polling_booth_repository import PollingBoothRepository
 from app.repositories.constituency_repository import ConstituencyRepository
 from app.utils.enums import CONFIG, BoothStatus
@@ -50,6 +51,7 @@ class PollingBoothService:
             raise BoothNotFoundError(f"Booth '{booth_id}' not found")
         authorize_action(actor, "booth.manage", booth.constituency_id)
         booth.status = status
+        await append_event(self.session,"BOOTH_STATUS_CHANGED",actor.id,booth.id)
         await self.session.commit()
         return booth
 
@@ -81,5 +83,7 @@ class PollingBoothService:
             status=BoothStatus.CLOSED.value,
         )
         self.session.add(booth)
+        await self.session.flush()
+        await append_event(self.session,"BOOTH_CREATED",actor.id,booth.id)
         await self.session.commit()
         return booth

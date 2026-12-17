@@ -27,8 +27,13 @@ GRANT SELECT ON outbox_events TO election_api_role;
 GRANT UPDATE (status, attempts, delivery_generation, available_at, locked_until, last_error, last_dispatch_outcome) ON outbox_events TO election_api_role;
 GRANT SELECT (id, status, voted_at) ON voting_records TO election_dispatcher_role;
 GRANT SELECT, INSERT, UPDATE ON outbox_events TO election_dispatcher_role;
-GRANT INSERT, UPDATE ON audit_logs, audit_chain_state TO election_api_role;
-GRANT INSERT ON audit_checkpoints TO election_api_role;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON audit_logs, audit_chain_state, audit_checkpoints FROM election_api_role;
+REVOKE ALL ON FUNCTION public.eop_audit_append(text,uuid,uuid,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.eop_audit_append(text,uuid,uuid,text,text) TO election_api_role;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM election_checkpoint_role;
+GRANT USAGE ON SCHEMA public TO election_checkpoint_role;
+GRANT SELECT ON audit_logs, audit_chain_state, audit_checkpoints, result_snapshots TO election_checkpoint_role;
+GRANT INSERT ON audit_checkpoints TO election_checkpoint_role;
 
 GRANT SELECT ON audit_logs, audit_chain_state, audit_checkpoints TO election_audit_role;
 

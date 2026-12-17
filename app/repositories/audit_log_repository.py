@@ -9,7 +9,7 @@ import hashlib
 import json
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_, func, select
+from sqlalchemy import and_, or_, func, select, text, true
 import uuid
 from datetime import datetime, date, timedelta, timezone
 
@@ -98,6 +98,21 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         if outcome not in valid_outcomes:
             raise ValueError(f"Invalid outcome: {outcome}. Must be one of: {valid_outcomes}")
 
+        # PostgreSQL computes every new public-schema runtime entry. The legacy
+        # implementation below is retained for SQLite and historical owner-only schema tests.
+        if self.session.get_bind().dialect.name == 'postgresql':
+            schema, installed = self.session.execute(text("SELECT current_schema(), to_regprocedure(format('%I.eop_audit_append(text,uuid,uuid,text,text)', current_schema())) IS NOT NULL")).one()
+            if installed:
+                qualified = self.session.get_bind().dialect.identifier_preparer.quote_schema(schema)
+                if ip_address is not None:
+                    raise ValueError('New runtime audit IP storage is not permitted')
+                metadata = json.dumps(details if details is not None else {},sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)
+                self.session.flush()
+                ident = self.session.scalar(text(f"SELECT {qualified}.eop_audit_append(CAST(:event AS text),CAST(:actor AS uuid),CAST(:target AS uuid),CAST(:outcome AS text),CAST(:details AS text))"), {'event':event_type,'actor':actor_id,'target':target_id,'outcome':outcome,'details':metadata})
+                return self.session.get(AuditLog,ident)
+            if schema == 'public' and self.session.scalar(text("SELECT pg_has_role(current_user,'election_api_role','MEMBER')")):
+                raise RuntimeError('M09 append function required for runtime')
+
         state = (
             self.session.execute(select(AuditChainState).where(AuditChainState.id == 1).with_for_update())
             .scalars()
@@ -149,7 +164,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         return audit_log
 
     def verify_chain(self) -> Dict[str, Any]:
-        entries = self.session.execute(select(AuditLog).order_by(AuditLog.sequence_number)).scalars().all()
+        rows = self.session.execute(select(AuditChainState,AuditLog).select_from(AuditChainState).outerjoin(AuditLog,true()).where(AuditChainState.id==1).order_by(AuditLog.sequence_number).execution_options(populate_existing=True)).all()
+        state = rows[0][0] if rows else None
+        entries = [r[1] for r in rows if r[1] is not None]
         previous_hash = None
 
         for expected_sequence, entry in enumerate(entries, start=1):
@@ -186,7 +203,6 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                 }
             previous_hash = entry.entry_hash
 
-        state = self.session.execute(select(AuditChainState).where(AuditChainState.id == 1)).scalars().first()
         if state is None or state.latest_hash != previous_hash or state.next_sequence != len(entries) + 1:
             return {
                 "valid": False,
@@ -196,8 +212,10 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         return {"valid": True, "entries_checked": len(entries), "error": None}
 
     async def verify_chain_async(self) -> Dict[str, Any]:
-        entries_result = await self.session.execute(select(AuditLog).order_by(AuditLog.sequence_number))
-        entries = entries_result.scalars().all()
+        result = await self.session.execute(select(AuditChainState,AuditLog).select_from(AuditChainState).outerjoin(AuditLog,true()).where(AuditChainState.id==1).order_by(AuditLog.sequence_number).execution_options(populate_existing=True))
+        rows = result.all()
+        state = rows[0][0] if rows else None
+        entries = [r[1] for r in rows if r[1] is not None]
         previous_hash = None
 
         for expected_sequence, entry in enumerate(entries, start=1):
@@ -233,8 +251,6 @@ class AuditLogRepository(BaseRepository[AuditLog]):
                 }
             previous_hash = entry.entry_hash
 
-        state_result = await self.session.execute(select(AuditChainState).where(AuditChainState.id == 1))
-        state = state_result.scalars().first()
         if state is None or state.latest_hash != previous_hash or state.next_sequence != len(entries) + 1:
             return {
                 "valid": False,

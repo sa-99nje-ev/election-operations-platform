@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.voter import Voter
 from app.models.user import User
+from app.services.audit_events import append_event
 from app.repositories.voter_repository import VoterRepository
 from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.constituency_repository import ConstituencyRepository
@@ -96,5 +97,6 @@ class VoterService:
             raise ValidationError(f"Invalid status: {new_status}")
         validate_voter_transition(voter.status, new_status)
         voter.status = new_status
+        await append_event(self.session,"VOTER_STATUS_CHANGED",actor.id,voter.id)
         await self.session.commit()
         return voter

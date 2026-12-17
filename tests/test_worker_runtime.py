@@ -7,7 +7,7 @@ import sys
 def worker_env():
     env = os.environ.copy()
     for name in ("JWT_SECRET_KEY", "SECRET_KEY", "BALLOT_DATABASE_URL", "REDIS_DISPATCHER_PASSWORD",
-                 "DASHBOARD_ADMIN_TOKEN_SHA256"):
+                 "DASHBOARD_ADMIN_TOKEN_SHA256", "REDIS_RATE_LIMIT_PASSWORD"):
         env.pop(name, None)
     env.update(EOP_RUNTIME_ROLE="worker", ENVIRONMENT="production",
                DATABASE_URL=env["TEST_POSTGRES_WORKER_ROLE_URL"],
@@ -37,6 +37,13 @@ def test_worker_rejects_accidental_api_secret():
     assert result.returncode != 0
     assert "Forbidden worker environment variables" in result.stderr
     assert env["JWT_SECRET_KEY"] not in result.stderr
+    env = worker_env()
+    env["REDIS_RATE_LIMIT_PASSWORD"] = secrets.token_urlsafe(32)
+    result = run("import app.config.settings", env)
+    assert result.returncode != 0
+    assert "Forbidden worker environment variables" in result.stderr
+    assert "REDIS_RATE_LIMIT_PASSWORD" in result.stderr
+    assert env["REDIS_RATE_LIMIT_PASSWORD"] not in result.stderr
 
 
 def test_worker_cannot_initialize_api_authentication():

@@ -13,7 +13,7 @@ from app import dispatcher
 
 def dispatcher_env():
     env = os.environ.copy()
-    for name in ('JWT_SECRET_KEY', 'SECRET_KEY', 'BALLOT_DATABASE_URL', 'REDIS_WORKER_PASSWORD', 'DASHBOARD_ADMIN_TOKEN_SHA256'):
+    for name in ('JWT_SECRET_KEY', 'SECRET_KEY', 'BALLOT_DATABASE_URL', 'REDIS_WORKER_PASSWORD', 'DASHBOARD_ADMIN_TOKEN_SHA256', 'REDIS_RATE_LIMIT_PASSWORD'):
         env.pop(name, None)
     env.update(EOP_RUNTIME_ROLE='dispatcher', ENVIRONMENT='production',
                DATABASE_URL=env['TEST_POSTGRES_DISPATCHER_ROLE_URL'], REDIS_DISPATCHER_PASSWORD=secrets.token_hex(32))
@@ -33,6 +33,13 @@ def test_dispatcher_rejects_api_secret():
     assert result.returncode != 0
     assert 'Forbidden dispatcher environment variables' in result.stderr
     assert env['JWT_SECRET_KEY'] not in result.stderr
+    env = dispatcher_env()
+    env['REDIS_RATE_LIMIT_PASSWORD'] = secrets.token_hex(32)
+    result = subprocess.run([sys.executable, '-c', 'import app.dispatcher'], env=env,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode != 0
+    assert 'Forbidden dispatcher environment variables' in result.stderr
+    assert env['REDIS_RATE_LIMIT_PASSWORD'] not in result.stderr
 
 
 def test_api_no_dispatcher_lifespan():

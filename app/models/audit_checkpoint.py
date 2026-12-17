@@ -14,6 +14,7 @@ class AuditCheckpoint(Base):
     __tablename__ = "audit_checkpoints"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    key_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     first_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
     last_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)

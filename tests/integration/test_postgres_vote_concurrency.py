@@ -52,27 +52,61 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest_asyncio.fixture
-async def postgres_sessions():
+async def postgres_sessions(request):
+    from contextlib import AsyncExitStack
+    import importlib
+    import time
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    stress = getattr(request.node, "originalname", None) == "test_fifty_concurrent_voter_suspension_pairs"
     schema_name = f"test_election_{uuid.uuid4().hex}"
     admin_engine = create_async_engine(POSTGRES_URL)
-    async with admin_engine.begin() as connection:
-        await connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
-
-    engine = create_async_engine(
-        POSTGRES_URL,
-        connect_args={"server_settings": {"search_path": schema_name}},
-    )
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    engine = None
+    created = False
     try:
+        async with admin_engine.begin() as connection:
+            await connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
+        created = True
+        # Previous peak was SQLAlchemy defaults: 5 persistent + 10 overflow.
+        # For the stress rounds only, retain those same 15 connections so
+        # connection establishment is not part of the row-lock timing test.
+        pool_options = {"pool_size": 15, "max_overflow": 0} if stress else {}
+        engine = create_async_engine(
+            POSTGRES_URL,
+            connect_args={"server_settings": {"search_path": schema_name}},
+            **pool_options,
+        )
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+            await connection.execute(text('INSERT INTO audit_chain_state(id,next_sequence) VALUES (1,1)'))
+            if stress:
+                # Reuse actual migration code, not a second audit implementation.
+                def install_m09(sync):
+                    assert sync.scalar(text('SELECT current_schema()')) == schema_name
+                    migration = importlib.import_module('migrations.versions.d0e09a2f3b94_audit_append')
+                    with Operations.context(MigrationContext.configure(sync)):
+                        migration.upgrade()
+                await connection.run_sync(install_m09)
+                assert await connection.scalar(text("SELECT to_regprocedure('eop_audit_append(text,uuid,uuid,text,text)') IS NOT NULL"))
+        if stress:
+            start = time.perf_counter()
+            async with AsyncExitStack() as stack:
+                for _ in range(15):
+                    c = await stack.enter_async_context(engine.connect())
+                    assert await c.scalar(text('SELECT current_schema()')) == schema_name
+            print(f'Synthetic stress pool preflight: 15 connections ready in {time.perf_counter()-start:.3f}s', flush=True)
+        factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         yield factory, engine, schema_name
     finally:
-        await engine.dispose()
-        async with admin_engine.begin() as connection:
-            await connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
-        await admin_engine.dispose()
+        try:
+            if engine is not None:
+                await engine.dispose()
+            if created:
+                async with admin_engine.begin() as connection:
+                    await connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
+        finally:
+            await admin_engine.dispose()
 
 
 async def _make_dataset(factory, constituency_name="Concurrency District", election_id=None):
@@ -543,8 +577,8 @@ async def test_audit_appends_serialize_and_deleted_entries_are_detected(postgres
     sync_sessions = sessionmaker(sync_engine)
     try:
         with sync_sessions() as session:
-            session.add(AuditChainState(id=1, latest_hash=None, next_sequence=1))
-            session.commit()
+            state=session.get(AuditChainState,1)
+            assert state is not None and state.next_sequence==1 and state.latest_hash is None
 
         def append_entry(index):
             with sync_sessions() as session:
@@ -662,7 +696,9 @@ async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessio
 
     factory, _, _ = postgres_sessions
     district = uuid.uuid4()
+    actor_id=uuid.uuid4()
     async with factory() as session:
+        session.add(User(id=actor_id,username='candidate-fixture-'+actor_id.hex,role='Admin',is_active=True))
         session.add(Constituency(id=district, name='Candidate limit fixture', region='Synthetic'))
         await session.commit()
 
@@ -671,7 +707,7 @@ async def test_candidate_limit_under_30_concurrent_registrations(postgres_sessio
             service = CandidateService(session, CandidateRepository(session), ConstituencyRepository(session))
             payload = CandidateCreate(national_id=f'SYN-{index:03d}', full_name=f'Synthetic {index}',
                                       party='Synthetic', constituency_id=district)
-            return await service.register_candidate(payload, actor=SimpleNamespace(role='ADMIN'))
+            return await service.register_candidate(payload, actor=SimpleNamespace(role='ADMIN',id=actor_id))
 
     outcomes = await asyncio.wait_for(asyncio.gather(*(register(i) for i in range(30)), return_exceptions=True), timeout=45)
     assert sum(isinstance(result, Candidate) for result in outcomes) == 20
@@ -802,6 +838,27 @@ async def test_fifty_concurrent_voter_suspension_pairs(postgres_sessions, monkey
         vote_result, suspension_result = outcomes[2*i:2*i+2]
         assert suspension_result == "suspended", repr(suspension_result)
         observed = ordering[ids["voter"]]
+        if len(observed) != 2:
+            # Do not hide the exception that occurred before voter lock acquisition.
+            # SQLSTATE 55P03 denotes lock-not-available; 40P01 denotes deadlock.
+            pending = [vote_result]
+            seen = set()
+            exception_types = []
+            sqlstates = []
+            while pending:
+                exc = pending.pop()
+                if not isinstance(exc, BaseException) or id(exc) in seen:
+                    continue
+                seen.add(id(exc))
+                exception_types.append(type(exc).__name__)
+                for attr in ("sqlstate", "pgcode"):
+                    state = getattr(exc, attr, None)
+                    if state and str(state) not in sqlstates:
+                        sqlstates.append(str(state))
+                pending.extend(getattr(exc, attr, None) for attr in ("orig", "__cause__", "__context__"))
+            pytest.fail(f"Missing voter-lock observation: round={round_index}, pair={i}, "
+                        f"observed={observed}, vote_result_type={type(vote_result).__name__}, "
+                        f"exception_types={exception_types}, sqlstates={sqlstates}")
         assert len(observed) == 2, observed
         if observed[0][0] == "vote":
             assert observed == [("vote", "active"), ("suspend", "active")]
@@ -823,6 +880,13 @@ async def test_fifty_concurrent_voter_suspension_pairs(postgres_sessions, monkey
         assert len(selections) == len(events) == len(record_ids)
         voters = (await session.execute(select(Voter))).scalars().all()
         assert len(voters) == 50 and all(v.status == "suspended" for v in voters)
+        # The 50 successful suspensions must all have real M09 audit evidence.
+        audit_rows = (await session.execute(select(AuditLog).order_by(AuditLog.sequence_number))).scalars().all()
+        assert len(audit_rows) == 50
+        assert {row.target_id for row in audit_rows} == ids_set
+        assert all(row.event_type == 'VOTER_STATUS_CHANGED' and row.outcome == 'success'
+                   and row.hash_version == 2 and row.details == '{}' for row in audit_rows)
+        assert (await AuditLogRepository(session).verify_chain_async())['valid']
 
 @pytest.mark.asyncio
 async def test_database_clock_lease_expiry_and_stale_attempt(postgres_sessions):

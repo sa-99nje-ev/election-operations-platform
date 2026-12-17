@@ -205,7 +205,8 @@ async def test_ops_concurrent_bulk_disjoint_and_single_requeue(lab):
     assert (await client.post(f'/outbox/{uuid4()}/requeue',headers=auth)).status_code==404
     async with admin() as session:
         entries = (await session.execute(select(AuditLog).order_by(AuditLog.sequence_number))).scalars().all()
-        assert len(entries)==5 and sum(e.event_type=='OUTBOX_REQUEUED' for e in entries)==3
+        assert len(entries)==7 and sum(e.event_type=='OUTBOX_REQUEUED' for e in entries)==3
+        assert sum(e.event_type=='OUTBOX_REQUEUE_REJECTED' and e.outcome=='failure' for e in entries)==2
         assert (await AuditLogRepository(session).verify_chain_async())['valid']
         for e in events[:3]:
             assert (await session.get(OutboxEvent,e.id)).delivery_generation==3

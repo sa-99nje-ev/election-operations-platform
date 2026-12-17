@@ -41,7 +41,9 @@ class AuthService:
                              created_at=now, expires_at=expiry or now+timedelta(days=7), invalidated=False)
         self.session.add(token)
         await self.session.flush()
-        access = create_access_token({'sub':str(user.id),'role':user.role,'tv':user.token_version})
+        # All access tokens from this session share the existing refresh family ID.
+        access = create_access_token({'sub':str(user.id),'role':user.role,'tv':user.token_version,
+                                      'sid':str(token.family_id)})
         return token, TokenResponse(access_token=access, refresh_token=raw, token_type='bearer')
 
     async def login(self, username, password):
@@ -68,7 +70,7 @@ class AuthService:
         user.failed_login_count = 0
         user.locked_until = None
         _, result = await self.issue(user, now)
-        # Audit security transitions, not every successful login, to avoid high-volume chain contention.
+        await self.audit("AUTH_LOGIN_SUCCEEDED",user.id)
         await self.session.commit()
         return result
 
@@ -88,7 +90,8 @@ class AuthService:
         stmt = update(RefreshToken).where(RefreshToken.user_id==user_id, RefreshToken.invalidated.is_(False))
         if family is not None:
             stmt = stmt.where(RefreshToken.family_id==family)
-        await self.session.execute(stmt.values(invalidated=True, revoked_at=now, revoked_reason=reason).execution_options(synchronize_session=False))
+        result = await self.session.execute(stmt.values(invalidated=True, revoked_at=now, revoked_reason=reason).execution_options(synchronize_session=False))
+        return result.rowcount
 
     async def refresh(self, raw):
         user, row = await self.lookup(raw)
@@ -115,8 +118,11 @@ class AuthService:
     async def logout(self, raw):
         user, row = await self.lookup(raw)
         if user is not None and row is not None:
-            await self.revoke(user.id, 'logout', await database_now(self.session), row.family_id)
-            await self.audit('AUTH_LOGOUT', user.id)
+            changed = await self.revoke(user.id, 'logout', await database_now(self.session), row.family_id)
+            # The existing user-row lock serializes logout and refresh. A retry
+            # must not add a second successful logout audit entry.
+            if changed:
+                await self.audit('AUTH_LOGOUT', user.id)
             await self.session.commit()
 
     async def logout_all(self, actor):

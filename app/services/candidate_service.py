@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.models.candidate import Candidate
 from app.models.user import User
+from app.services.audit_events import append_event
 from app.repositories.candidate_repository import CandidateRepository
 from app.repositories.constituency_repository import ConstituencyRepository
 from app.utils.enums import CONFIG
@@ -72,5 +73,7 @@ class CandidateService:
             constituency_id=constituency_id,
         )
         self.session.add(candidate)
+        await self.session.flush()
+        await append_event(self.session,"CANDIDATE_REGISTERED",actor.id,candidate.id)
         await self.session.commit()
         return candidate

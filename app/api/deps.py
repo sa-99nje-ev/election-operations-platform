@@ -6,10 +6,12 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.user import User
+from app.models.refresh_token import RefreshToken
 from app.repositories.user_repository import UserRepository
 from app.core.security import decode_access_token
 from app.utils.authorization import PERMISSIONS, authorize_role
@@ -52,6 +54,25 @@ async def get_authenticated_user(db: DbSession, token: TokenDep) -> User:
     version = payload.get("tv")
     if type(version) is not int or version != user.token_version:
         raise credentials_exception
+
+    # New API-issued JWTs are bound to a refresh family. This indexed check
+    # uses authoritative DB state rather than a Redis cache and rejects
+    # revoked/expired sessions, including sessions terminated by replay.
+    # Already-issued legacy JWTs without sid remain valid only under their
+    # existing signature, expiry and user-version checks.
+    if "sid" in payload:
+        try:
+            family = UUID(payload["sid"])
+        except (TypeError, ValueError, AttributeError):
+            raise credentials_exception
+        active = await db.scalar(select(RefreshToken.id).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.family_id == family,
+            RefreshToken.invalidated.is_(False),
+            RefreshToken.expires_at > func.now(),
+        ).limit(1))
+        if active is None:
+            raise credentials_exception
     return user
 
 

@@ -11,6 +11,7 @@ from app.models.outbox_event import OutboxEvent
 from app.models.user import User
 from app.schemas.domain import StrictModel
 from app.services import outbox_operations as ops
+from app.services.audit_events import append_event
 
 router = APIRouter(prefix='/outbox', tags=['Outbox'])
 
@@ -56,12 +57,18 @@ async def requeue_failed_event(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission('outbox.requeue')),
 ):
+    actor_id=current_user.id
     try:
         generation = await ops.requeue_one(db, current_user, event_id)
     except ops.GenerationExhausted:
+        await append_event(db,'OUTBOX_REQUEUE_REJECTED',actor_id,event_id,'failure')
+        await db.commit()
         raise HTTPException(status_code=409, detail='Delivery generation exhausted; operator review required') from None
     if generation is None:
-        if await db.scalar(select(OutboxEvent.id).where(OutboxEvent.id == event_id)) is None:
+        exists=await db.scalar(select(OutboxEvent.id).where(OutboxEvent.id == event_id)) is not None
+        await append_event(db,'OUTBOX_REQUEUE_REJECTED',actor_id,event_id,'failure')
+        await db.commit()
+        if not exists:
             raise HTTPException(status_code=404, detail='Outbox event not found')
         raise HTTPException(status_code=409, detail='Outbox event is not failed')
     return {'event_id': str(event_id), 'status': 'RETRY', 'delivery_generation': generation}
